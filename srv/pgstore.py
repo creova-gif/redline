@@ -14,8 +14,27 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from src.audit import AuditEvent
-from src.schemas import Assessment, FlawedProposal, ScoreReport, Submission
-from srv.store import Store
+from src.schemas import (
+    Assessment,
+    AssessmentStatus,
+    Comment,
+    Domain,
+    Edit,
+    EditKind,
+    FlawedProposal,
+    FlawKind,
+    PlantedFlaw,
+    ResultTag,
+    RubricDimension,
+    RubricScore,
+    ScoreReport,
+    Severity,
+    Span,
+    Submission,
+    TelemetryEvent,
+    TelemetryKind,
+)
+from srv.store import Store, StoredState
 
 
 def connect(dsn: str) -> "PostgresStore":
@@ -42,15 +61,15 @@ class PostgresStore(Store):
             )
             cur.executemany(
                 "INSERT INTO planted_flaws"
-                " (id, proposal_id, kind, severity, anchor_start, anchor_end,"
-                "  description, ground_truth_fix)"
-                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s)"
+                " (id, proposal_id, ordinal, kind, severity, anchor_start,"
+                "  anchor_end, description, ground_truth_fix)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)"
                 " ON CONFLICT (id) DO NOTHING",
                 [
-                    (f.id, p.id, f.kind.value, f.severity.value,
+                    (f.id, p.id, i, f.kind.value, f.severity.value,
                      f.anchor.start, f.anchor.end, f.description,
                      f.ground_truth_fix)
-                    for f in p.flaws
+                    for i, f in enumerate(p.flaws)
                 ],
             )
 
@@ -116,12 +135,12 @@ class PostgresStore(Store):
             )
             cur.executemany(
                 "INSERT INTO rubric_scores"
-                " (report_id, dimension, score, max_score, evidence)"
-                " VALUES (%s, %s, %s, %s, %s)",
+                " (report_id, ordinal, dimension, score, max_score, evidence)"
+                " VALUES (%s, %s, %s, %s, %s, %s)",
                 [
-                    (r.id, sc.dimension.value, sc.score, sc.max_score,
+                    (r.id, i, sc.dimension.value, sc.score, sc.max_score,
                      Jsonb(list(sc.evidence)))
-                    for sc in r.scores
+                    for i, sc in enumerate(r.scores)
                 ],
             )
 
@@ -143,6 +162,160 @@ class PostgresStore(Store):
     def apply_schema(self, ddl: str) -> None:
         """Apply DDL text (e.g. contents of db/schema.sql)."""
         self._conn.execute(ddl)
+
+    def load_state(self) -> StoredState:
+        """Rebuild all engine state from rows (restart durability)."""
+        with self._conn.cursor() as cur:
+            flaws: dict[str, list[PlantedFlaw]] = {}
+            for r in cur.execute(
+                "SELECT proposal_id, id, kind, severity, anchor_start,"
+                " anchor_end, description, ground_truth_fix"
+                " FROM planted_flaws ORDER BY proposal_id, ordinal"
+            ).fetchall():
+                flaws.setdefault(r[0], []).append(
+                    PlantedFlaw(
+                        id=r[1],
+                        kind=FlawKind(r[2]),
+                        severity=Severity(r[3]),
+                        anchor=Span(r[4], r[5]),
+                        description=r[6],
+                        ground_truth_fix=r[7],
+                    )
+                )
+            proposals = tuple(
+                FlawedProposal(
+                    id=r[0],
+                    library_key=r[1],
+                    version=r[2],
+                    domain=Domain(r[3]),
+                    title=r[4],
+                    body=r[5],
+                    flaws=tuple(flaws.get(r[0], ())),
+                    result_tag=ResultTag(r[6]),
+                )
+                for r in cur.execute(
+                    "SELECT id, library_key, version, domain, title, body,"
+                    " result_tag FROM flawed_proposals ORDER BY id"
+                ).fetchall()
+            )
+            assessments = tuple(
+                Assessment(
+                    id=r[0],
+                    tenant_id=r[1],
+                    candidate_id=r[2],
+                    role_id=r[3],
+                    proposal_id=r[4],
+                    status=AssessmentStatus(r[5]),
+                    assigned_at=r[6],
+                    due_at=r[7],
+                )
+                for r in cur.execute(
+                    "SELECT id, tenant_id, candidate_id, role_id, proposal_id,"
+                    " status, assigned_at, due_at FROM assessments ORDER BY id"
+                ).fetchall()
+            )
+            edits: dict[str, list[Edit]] = {}
+            for r in cur.execute(
+                "SELECT submission_id, kind, anchor_start, anchor_end,"
+                " before_text, after_text, at"
+                " FROM edits ORDER BY submission_id, ordinal"
+            ).fetchall():
+                edits.setdefault(r[0], []).append(
+                    Edit(
+                        kind=EditKind(r[1]),
+                        anchor=Span(r[2], r[3]),
+                        before=r[4],
+                        after=r[5],
+                        at=r[6],
+                    )
+                )
+            comments: dict[str, list[Comment]] = {}
+            for r in cur.execute(
+                "SELECT submission_id, anchor_start, anchor_end, text, at"
+                " FROM comments ORDER BY submission_id, ordinal"
+            ).fetchall():
+                comments.setdefault(r[0], []).append(
+                    Comment(anchor=Span(r[1], r[2]), text=r[3], at=r[4])
+                )
+            telemetry: dict[str, list[TelemetryEvent]] = {}
+            for r in cur.execute(
+                "SELECT submission_id, kind, at, payload_hash"
+                " FROM telemetry_events ORDER BY submission_id, ordinal"
+            ).fetchall():
+                telemetry.setdefault(r[0], []).append(
+                    TelemetryEvent(
+                        kind=TelemetryKind(r[1]), at=r[2], payload_hash=r[3]
+                    )
+                )
+            submissions = tuple(
+                Submission(
+                    id=r[0],
+                    tenant_id=r[1],
+                    assessment_id=r[2],
+                    submitted_at=r[3],
+                    edits=tuple(edits.get(r[0], ())),
+                    comments=tuple(comments.get(r[0], ())),
+                    telemetry=tuple(telemetry.get(r[0], ())),
+                )
+                for r in cur.execute(
+                    "SELECT id, tenant_id, assessment_id, submitted_at"
+                    " FROM submissions ORDER BY id"
+                ).fetchall()
+            )
+            scores: dict[str, list[RubricScore]] = {}
+            for r in cur.execute(
+                "SELECT report_id, dimension, score, max_score, evidence"
+                " FROM rubric_scores ORDER BY report_id, ordinal"
+            ).fetchall():
+                scores.setdefault(r[0], []).append(
+                    RubricScore(
+                        dimension=RubricDimension(r[1]),
+                        score=r[2],
+                        max_score=r[3],
+                        evidence=tuple(r[4]),
+                    )
+                )
+            reports = tuple(
+                ScoreReport(
+                    id=r[0],
+                    tenant_id=r[1],
+                    assessment_id=r[2],
+                    rubric_version=r[3],
+                    scores=tuple(scores.get(r[0], ())),
+                    result_tag=ResultTag(r[4]),
+                    created_at=r[5],
+                )
+                for r in cur.execute(
+                    "SELECT id, tenant_id, assessment_id, rubric_version,"
+                    " result_tag, created_at FROM score_reports ORDER BY id"
+                ).fetchall()
+            )
+            audit_events = tuple(
+                AuditEvent(
+                    seq=r[0],
+                    at=r[1],
+                    actor=r[2],
+                    action=r[3],
+                    entity_type=r[4],
+                    entity_id=r[5],
+                    tenant_id=r[6],
+                    payload=tuple(sorted(r[7].items())),
+                    prev_digest=r[8],
+                    digest=r[9],
+                )
+                for r in cur.execute(
+                    "SELECT seq, at, actor, action, entity_type, entity_id,"
+                    " tenant_id, payload, prev_digest, digest"
+                    " FROM audit_events ORDER BY seq"
+                ).fetchall()
+            )
+        return StoredState(
+            proposals=proposals,
+            assessments=assessments,
+            submissions=submissions,
+            reports=reports,
+            audit_events=audit_events,
+        )
 
     def health(self) -> dict[str, Any]:
         row = self._conn.execute(

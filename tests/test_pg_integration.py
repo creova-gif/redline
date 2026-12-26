@@ -178,6 +178,63 @@ class TestLivePostgres(unittest.TestCase):
         self.assertEqual(status, 500, err)
         self.assertIn("error", err)
 
+    def test_restart_rehydrates_engine_state(self):
+        """A fresh server over the same DB must boot fully hydrated —
+        the pilot case: restart mid-lifecycle, keep serving."""
+        # second server process over a second store/conn
+        conn2 = psycopg.connect(DSN, autocommit=True)
+        store2 = PostgresStore(conn2)
+        httpd2 = create_server(store2, port=0)
+        base2 = f"http://127.0.0.1:{httpd2.server_address[1]}"
+        t2 = threading.Thread(target=httpd2.serve_forever)
+        t2.start()
+        try:
+            # proposals hydrated: a new assignment works without
+            # re-registering the proposal through the API
+            status, d = _req(
+                base2,
+                "POST",
+                "/v1/assessments",
+                {
+                    "tenant_id": "demo-tenant",
+                    "candidate_id": "demo-candidate",
+                    "role_id": "demo-role",
+                    "proposal_id": PROPOSAL_DOC["id"],
+                    "assigned_at": "2026-12-25T11:00:00Z",
+                    "due_at": "2026-12-25T18:00:00Z",
+                },
+            )
+            self.assertEqual(status, 201, d)
+            open_aid = d["id"]
+
+            # reports hydrated: a previously-scored report reads back
+            rid = self.conn.execute(
+                "SELECT id FROM score_reports LIMIT 1"
+            ).fetchone()[0]
+            status, rep = _req(base2, "GET", f"/v1/reports/{rid}")
+            self.assertEqual(status, 200, rep)
+            self.assertEqual(rep["id"], rid)
+
+            # lifecycle continues: submit + score against the
+            # post-restart assignment
+            sub = dict(SUBMISSION_DOC, assessment_id=open_aid)
+            status, rep2 = _req(base2, "POST", "/v1/submissions", sub)
+            self.assertEqual(status, 201, rep2)
+
+            # audit continues the same persisted chain (no re-genesis)
+            seqs = [
+                r[0]
+                for r in self.conn.execute(
+                    "SELECT seq FROM audit_events ORDER BY seq"
+                ).fetchall()
+            ]
+            self.assertEqual(seqs, list(range(len(seqs))))
+        finally:
+            httpd2.shutdown()
+            httpd2.server_close()
+            t2.join(timeout=5)
+            conn2.close()
+
 
 if __name__ == "__main__":
     unittest.main()

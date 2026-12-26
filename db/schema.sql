@@ -43,6 +43,7 @@ CREATE TABLE IF NOT EXISTS flawed_proposals (
 CREATE TABLE IF NOT EXISTS planted_flaws (
     id                text PRIMARY KEY,
     proposal_id       text NOT NULL REFERENCES flawed_proposals(id) ON DELETE CASCADE,
+    ordinal           integer NOT NULL,
     kind              text NOT NULL,
     severity          text NOT NULL,
     anchor_start      integer NOT NULL CHECK (anchor_start >= 0),
@@ -118,6 +119,7 @@ CREATE INDEX IF NOT EXISTS score_reports_tenant_idx ON score_reports (tenant_id)
 
 CREATE TABLE IF NOT EXISTS rubric_scores (
     report_id text NOT NULL REFERENCES score_reports(id) ON DELETE CASCADE,
+    ordinal   integer NOT NULL,
     dimension text NOT NULL,
     score     double precision NOT NULL CHECK (score >= 0),
     max_score double precision NOT NULL DEFAULT 1.0,

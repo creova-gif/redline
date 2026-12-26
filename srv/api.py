@@ -53,6 +53,17 @@ class _App:
     def __init__(self, store: Store, secret: str | None = None) -> None:
         self.engine = Engine()
         self.store = store
+        # restart durability: rebuild engine state from the store.
+        # Corrupt rows break the audit chain / referential checks and
+        # fail boot loudly — drifted state is never served.
+        state = store.load_state()
+        self.engine.hydrate(
+            proposals=state.proposals,
+            assessments=state.assessments,
+            submissions=state.submissions,
+            reports=state.reports,
+            audit_events=state.audit_events,
+        )
         # single deployment secret signs licenses and share tokens in
         # the pilot config (documented; separate secrets land with real
         # provisioning)

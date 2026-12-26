@@ -21,9 +21,10 @@ Rubric v1 is intentionally simple and fully deterministic:
 """
 import dataclasses
 import hashlib
+from collections.abc import Iterable
 from typing import Any
 
-from .audit import AuditLog
+from .audit import AuditEvent, AuditLog
 from .schemas import (
     Assessment,
     AssessmentStatus,
@@ -34,6 +35,7 @@ from .schemas import (
     ResultTag,
     RubricDimension,
     RubricScore,
+    SchemaError,
     ScoreReport,
     Span,
     Submission,
@@ -100,6 +102,65 @@ class Engine:
         self.assessments: dict[str, Assessment] = {}
         self.submissions: dict[str, Submission] = {}
         self.reports: dict[str, ScoreReport] = {}
+
+    def hydrate(
+        self,
+        *,
+        proposals: Iterable[FlawedProposal] = (),
+        assessments: Iterable[Assessment] = (),
+        submissions: Iterable[Submission] = (),
+        reports: Iterable[ScoreReport] = (),
+        audit_events: Iterable[AuditEvent] = (),
+    ) -> None:
+        """Restore persisted state on boot (restart durability).
+
+        Loads records verbatim — statuses are trusted from storage,
+        but referential and status consistency are enforced, and
+        ``AuditLog`` re-verifies the full chain. Corrupt persisted
+        state fails boot loudly rather than serving drifted state.
+        """
+        if self.proposals or self.assessments or self.submissions \
+                or self.reports:
+            raise EngineError("hydrate requires an empty engine")
+        prop_ids = {p.id for p in proposals}
+        asmt_by_id = {a.id: a for a in assessments}
+        sub_asmt = {s.assessment_id for s in submissions}
+        rep_asmt = {r.assessment_id for r in reports}
+        for a in asmt_by_id.values():
+            if a.proposal_id not in prop_ids:
+                raise SchemaError(
+                    f"assessment {a.id} references unknown proposal "
+                    f"{a.proposal_id}"
+                )
+            if a.status in (
+                AssessmentStatus.SUBMITTED,
+                AssessmentStatus.SCORED,
+            ) and a.id not in sub_asmt:
+                raise SchemaError(
+                    f"assessment {a.id} is {a.status.value} with no "
+                    "submission"
+                )
+            if a.status is AssessmentStatus.SCORED and a.id not in rep_asmt:
+                raise SchemaError(
+                    f"assessment {a.id} is scored with no report"
+                )
+        for s in submissions:
+            if s.assessment_id not in asmt_by_id:
+                raise SchemaError(
+                    f"submission {s.id} references unknown assessment "
+                    f"{s.assessment_id}"
+                )
+        for r in reports:
+            if r.assessment_id not in asmt_by_id:
+                raise SchemaError(
+                    f"report {r.id} references unknown assessment "
+                    f"{r.assessment_id}"
+                )
+        self.audit = AuditLog(audit_events)
+        self.proposals = {p.id: p for p in proposals}
+        self.assessments = asmt_by_id
+        self.submissions = {s.id: s for s in submissions}
+        self.reports = {r.id: r for r in reports}
 
     def register_proposal(
         self, proposal: FlawedProposal, *, at: str, actor: str

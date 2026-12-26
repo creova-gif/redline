@@ -16,7 +16,7 @@ TABLE_MAP: dict[str, tuple[str, set[str], dict[str, str]]] = {
     "Role": ("roles", set(), {}),
     "Candidate": ("candidates", set(), {}),
     "FlawedProposal": ("flawed_proposals", set(), {}),
-    "PlantedFlaw": ("planted_flaws", {"proposal_id"}, {}),
+    "PlantedFlaw": ("planted_flaws", {"proposal_id", "ordinal"}, {}),
     "Assessment": ("assessments", set(), {}),
     "Submission": ("submissions", set(), {}),
     "Edit": (
@@ -27,7 +27,7 @@ TABLE_MAP: dict[str, tuple[str, set[str], dict[str, str]]] = {
     "Comment": ("comments", {"submission_id", "ordinal"}, {}),
     "TelemetryEvent": ("telemetry_events", {"submission_id", "ordinal"}, {}),
     "ScoreReport": ("score_reports", set(), {}),
-    "RubricScore": ("rubric_scores", {"report_id"}, {}),
+    "RubricScore": ("rubric_scores", {"report_id", "ordinal"}, {}),
     "AuditEvent": ("audit_events", set(), {}),
 }
 

@@ -13,10 +13,20 @@ part of this surface: the engine never sees them, and in Postgres they
 are seeded provisioning data (``db/seed_demo.sql``) — FK enforcement is
 the database's job, not the store's.
 """
-from typing import Protocol
+from typing import NamedTuple, Protocol
 
 from src.audit import AuditEvent
 from src.schemas import Assessment, FlawedProposal, ScoreReport, Submission
+
+
+class StoredState(NamedTuple):
+    """Everything the engine needs to come back after a restart."""
+
+    proposals: tuple[FlawedProposal, ...]
+    assessments: tuple[Assessment, ...]
+    submissions: tuple[Submission, ...]
+    reports: tuple[ScoreReport, ...]
+    audit_events: tuple[AuditEvent, ...]
 
 
 class Store(Protocol):
@@ -31,6 +41,10 @@ class Store(Protocol):
     def put_report(self, report: ScoreReport) -> None: ...
 
     def append_audit(self, events: tuple[AuditEvent, ...]) -> None: ...
+
+    def load_state(self) -> StoredState:
+        """Full read for engine rehydration on boot."""
+        ...
 
 
 class MemoryStore:
@@ -57,3 +71,12 @@ class MemoryStore:
 
     def append_audit(self, events: tuple[AuditEvent, ...]) -> None:
         self.audit_events.extend(events)
+
+    def load_state(self) -> StoredState:
+        return StoredState(
+            proposals=tuple(self.proposals.values()),
+            assessments=tuple(self.assessments.values()),
+            submissions=tuple(self.submissions.values()),
+            reports=tuple(self.reports.values()),
+            audit_events=tuple(self.audit_events),
+        )
