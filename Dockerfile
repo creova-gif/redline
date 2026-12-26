@@ -10,9 +10,10 @@ COPY ee/ ./ee/
 
 FROM base AS test
 COPY tests/ ./tests/
-# web/ sources are part of the TS↔Python wire contract verified by tests
+# web/ + db/ sources are part of the contract surface verified by tests
 # (node_modules/.next excluded via .dockerignore)
 COPY web/ ./web/
+COPY db/ ./db/
 # governance docs are part of the contract surface verified by tests
 COPY AGENTS.md CLAUDE.md PROJECT_SPEC.md TASKS.md ./
 COPY docs/ ./docs/
