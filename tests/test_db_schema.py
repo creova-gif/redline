@@ -43,7 +43,7 @@ SPAN_FIELDS = {"anchor"}  # -> anchor_start / anchor_end
 def table_columns(sql: str) -> dict[str, set[str]]:
     tables: dict[str, set[str]] = {}
     for m in re.finditer(
-        r"CREATE TABLE (\w+)\s*\((.*?)\);", sql, re.DOTALL
+        r"CREATE TABLE(?: IF NOT EXISTS)? (\w+)\s*\((.*?)\);", sql, re.DOTALL
     ):
         name, body = m.group(1), m.group(2)
         cols = set()

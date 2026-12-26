@@ -7,6 +7,7 @@ COPY src/ ./src/
 COPY benchmarks/ ./benchmarks/
 COPY evals/ ./evals/
 COPY ee/ ./ee/
+COPY srv/ ./srv/
 
 FROM base AS test
 COPY tests/ ./tests/

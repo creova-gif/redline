@@ -1,16 +1,13 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import proposalJson from "@/public/proposal.fixture.json";
 import { OpsAccumulator, selectionOffsets } from "@/lib/submission";
 import type { FlawedProposal, Span, Submission } from "@/lib/schema";
 
 const proposal = proposalJson as FlawedProposal;
 
-const IDS = {
-  tenant: "demo-tenant",
-  assessment: "web-demo-assessment",
-};
+type Report = { id: string; scores: { dimension: string; score: number }[] };
 
 function now(): string {
   return new Date().toISOString();
@@ -25,6 +22,19 @@ export default function Editor() {
   const [aiPayload, setAiPayload] = useState("");
   const [opCount, setOpCount] = useState(0);
   const [out, setOut] = useState<Submission | null>(null);
+  const [ids, setIds] = useState({ tenant: "demo-tenant", assessment: "" });
+  const [report, setReport] = useState<Report | null>(null);
+  const [submitErr, setSubmitErr] = useState("");
+
+  useEffect(() => {
+    fetch("/api/assessments")
+      .then((r) => (r.ok ? r.json() : { assessments: [] }))
+      .then((d: { assessments: { id: string; tenant_id: string; status: string }[] }) => {
+        const open = d.assessments.find((a) => a.status === "assigned");
+        if (open) setIds({ tenant: open.tenant_id, assessment: open.id });
+      })
+      .catch(() => undefined);
+  }, []);
 
   const bump = () => setOpCount((n) => n + 1);
 
@@ -63,14 +73,27 @@ export default function Editor() {
     bump();
   };
 
+  const buildDoc = () =>
+    opsRef.current.build(crypto.randomUUID(), ids.tenant, ids.assessment, now());
+
   const submit = () => {
-    const sub = opsRef.current.build(
-      crypto.randomUUID(),
-      IDS.tenant,
-      IDS.assessment,
-      now(),
-    );
-    setOut(sub);
+    setOut(buildDoc());
+  };
+
+  const submitToEngine = async () => {
+    setSubmitErr("");
+    setReport(null);
+    const res = await fetch("/api/submissions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(buildDoc()),
+    });
+    const payload = await res.json();
+    if (!res.ok) {
+      setSubmitErr(payload.error ?? `engine error ${res.status}`);
+      return;
+    }
+    setReport(payload as Report);
   };
 
   const ops = opsRef.current;
@@ -162,9 +185,20 @@ export default function Editor() {
         ))}
       </div>
 
+      <p className="flaw-hint">
+        assessment: {ids.assessment || "none — assign one via the API"} · tenant:{" "}
+        {ids.tenant}
+      </p>
       <div className="toolbar" style={{ marginTop: "1.5rem" }}>
         <button className="primary" onClick={submit} disabled={opCount === 0}>
           Finish & emit submission
+        </button>
+        <button
+          className="primary"
+          onClick={submitToEngine}
+          disabled={opCount === 0 || !ids.assessment}
+        >
+          Submit to engine
         </button>
         {out && (
           <button
@@ -183,6 +217,8 @@ export default function Editor() {
         )}
       </div>
       {out && <pre className="out">{JSON.stringify(out, null, 2)}</pre>}
+      {submitErr && <p className="flaw-hint">engine: {submitErr}</p>}
+      {report && <pre className="out">{JSON.stringify(report, null, 2)}</pre>}
     </section>
   );
 }

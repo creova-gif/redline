@@ -1,0 +1,59 @@
+"""Persistence port for the redline service layer (M2->M3).
+
+The engine is deliberately in-memory and pure (ADR-003); this module
+defines the write-through boundary that a service wraps around it. Two
+implementations exist:
+
+- ``MemoryStore`` — stdlib-only, used by the dev API and tests.
+- ``srv.pgstore.PostgresStore`` — psycopg-backed, mirrors
+  ``db/schema.sql`` (optional ``psycopg`` dependency).
+
+Org scaffolding rows (tenants/roles/candidates) are intentionally not
+part of this surface: the engine never sees them, and in Postgres they
+are seeded provisioning data (``db/seed_demo.sql``) — FK enforcement is
+the database's job, not the store's.
+"""
+from typing import Protocol
+
+from src.audit import AuditEvent
+from src.schemas import Assessment, FlawedProposal, ScoreReport, Submission
+
+
+class Store(Protocol):
+    """Write-through persistence for engine transitions."""
+
+    def put_proposal(self, proposal: FlawedProposal) -> None: ...
+
+    def put_assessment(self, assessment: Assessment) -> None: ...
+
+    def put_submission(self, submission: Submission) -> None: ...
+
+    def put_report(self, report: ScoreReport) -> None: ...
+
+    def append_audit(self, events: tuple[AuditEvent, ...]) -> None: ...
+
+
+class MemoryStore:
+    """In-process store — dev server + test double."""
+
+    def __init__(self) -> None:
+        self.proposals: dict[str, FlawedProposal] = {}
+        self.assessments: dict[str, Assessment] = {}
+        self.submissions: dict[str, Submission] = {}
+        self.reports: dict[str, ScoreReport] = {}
+        self.audit_events: list[AuditEvent] = []
+
+    def put_proposal(self, proposal: FlawedProposal) -> None:
+        self.proposals[proposal.id] = proposal
+
+    def put_assessment(self, assessment: Assessment) -> None:
+        self.assessments[assessment.id] = assessment
+
+    def put_submission(self, submission: Submission) -> None:
+        self.submissions[submission.id] = submission
+
+    def put_report(self, report: ScoreReport) -> None:
+        self.reports[report.id] = report
+
+    def append_audit(self, events: tuple[AuditEvent, ...]) -> None:
+        self.audit_events.extend(events)

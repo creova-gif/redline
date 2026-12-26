@@ -1,0 +1,227 @@
+"""Stdlib HTTP API for the redline engine (M2->M3).
+
+Zero third-party deps: ``http.server`` + ``urllib`` test clients. The
+engine stays pure — this layer parses wire docs through
+``src.schemas.from_dict``, calls the engine, and writes results through
+a ``srv.store.Store``. Cross-tenant submission attempts are rejected
+before the engine is touched.
+
+Run (memory store):   python -m srv.api --port 8321
+Run (postgres):       python -m srv.run_pg --dsn "..." --port 8321
+"""
+import argparse
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
+
+from src.audit import AuditEvent
+from src.engine import Engine, EngineError
+from src.schemas import SchemaError, Submission, from_dict, to_dict
+from srv.store import MemoryStore, Store
+
+RUBRIC_VERSION = "v1"
+
+
+class ApiError(Exception):
+    def __init__(self, status: int, message: str) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+def _new_events(engine: Engine, since: int) -> tuple[AuditEvent, ...]:
+    return tuple(list(engine.audit)[since:])
+
+
+class _App:
+    """Holds engine + store; each handler runs under a lock."""
+
+    def __init__(self, store: Store) -> None:
+        self.engine = Engine()
+        self.store = store
+        self.lock = threading.Lock()
+
+    # -- operations (called under self.lock) ----------------------------
+
+    def register_proposal(self, doc: dict[str, Any], at: str, actor: str):
+        since = len(self.engine.audit)
+        prop = self.engine.register_proposal(
+            _typed(doc, "FlawedProposal"), at=at, actor=actor
+        )
+        self.store.put_proposal(prop)
+        self.store.append_audit(_new_events(self.engine, since))
+        return prop
+
+    def assign(self, body: dict[str, Any], actor: str):
+        for k in ("tenant_id", "candidate_id", "role_id",
+                  "proposal_id", "assigned_at", "due_at"):
+            if k not in body:
+                raise ApiError(400, f"missing field {k}")
+        since = len(self.engine.audit)
+        a = self.engine.assign(
+            tenant_id=str(body["tenant_id"]),
+            candidate_id=str(body["candidate_id"]),
+            role_id=str(body["role_id"]),
+            proposal_id=str(body["proposal_id"]),
+            assigned_at=str(body["assigned_at"]),
+            due_at=str(body["due_at"]),
+            actor=actor,
+        )
+        self.store.put_assessment(a)
+        self.store.append_audit(_new_events(self.engine, since))
+        return a
+
+    def submit_and_score(self, doc: dict[str, Any], actor: str):
+        sub_in = _typed(doc, "Submission")
+        assert isinstance(sub_in, Submission)
+        since = len(self.engine.audit)
+        assessment = self.engine.assessments.get(sub_in.assessment_id)
+        if assessment is None:
+            raise ApiError(404, f"unknown assessment {sub_in.assessment_id}")
+        if assessment.tenant_id != sub_in.tenant_id:
+            raise ApiError(
+                403, "submission tenant does not match assessment tenant"
+            )
+        sub = self.engine.submit(
+            sub_in.assessment_id,
+            edits=sub_in.edits,
+            comments=sub_in.comments,
+            telemetry=sub_in.telemetry,
+            submitted_at=sub_in.submitted_at,
+            actor=actor,
+        )
+        self.store.put_submission(sub)
+        self.store.put_assessment(
+            self.engine.assessments[sub_in.assessment_id]
+        )
+        report = self.engine.score(
+            sub_in.assessment_id,
+            rubric_version=RUBRIC_VERSION,
+            created_at=sub.submitted_at,
+            actor=actor,
+        )
+        self.store.put_report(report)
+        self.store.put_assessment(
+            self.engine.assessments[sub_in.assessment_id]
+        )
+        self.store.append_audit(_new_events(self.engine, since))
+        return report
+
+
+def _typed(doc: dict[str, Any], type_name: str):
+    try:
+        obj = from_dict(doc)
+    except (SchemaError, KeyError, TypeError, ValueError) as e:
+        raise ApiError(400, f"invalid {type_name} document: {e}") from e
+    if type(obj).__name__ != type_name:
+        raise ApiError(
+            400, f"expected {type_name} document, got {type(obj).__name__}"
+        )
+    return obj
+
+
+def _routes(app: _App, method: str, path: str,
+            body: dict[str, Any] | None, actor: str):
+    if method == "GET" and path == "/healthz":
+        head = app.engine.audit.head
+        return 200, {"ok": True, "audit_head": head.digest if head else None}
+    if method == "GET" and path == "/v1/assessments":
+        return 200, {
+            "assessments": [to_dict(a) for a in app.engine.assessments.values()]
+        }
+    if method == "GET" and path.startswith("/v1/assessments/"):
+        aid = path.rsplit("/", 1)[-1]
+        a = app.engine.assessments.get(aid)
+        if a is None:
+            raise ApiError(404, f"unknown assessment {aid}")
+        return 200, to_dict(a)
+    if method == "GET" and path.startswith("/v1/reports/"):
+        rid = path.rsplit("/", 1)[-1]
+        r = app.engine.reports.get(rid)
+        if r is None:
+            raise ApiError(404, f"unknown report {rid}")
+        return 200, to_dict(r)
+    if method == "POST" and path == "/v1/proposals":
+        assert body is not None
+        record = body.get("record", body)
+        at = body.get("at")
+        if not isinstance(record, dict) or not isinstance(at, str) or not at:
+            raise ApiError(
+                400, "expected {\"record\": <FlawedProposal>, \"at\": <iso8601>}"
+            )
+        prop = app.register_proposal(record, at=at, actor=actor)
+        return 201, to_dict(prop)
+    if method == "POST" and path == "/v1/assessments":
+        assert body is not None
+        return 201, to_dict(app.assign(body, actor))
+    if method == "POST" and path == "/v1/submissions":
+        assert body is not None
+        return 201, to_dict(app.submit_and_score(body, actor))
+    raise ApiError(404, f"{method} {path}")
+
+
+def make_handler(app: _App):
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def _reply(self, status: int, payload: dict[str, Any]) -> None:
+            data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def _dispatch(self, method: str) -> None:
+            actor = self.headers.get("X-Actor", "api:anonymous")
+            body: dict[str, Any] | None = None
+            try:
+                if method == "POST":
+                    n = int(self.headers.get("Content-Length", 0))
+                    raw = self.rfile.read(n) if n else b"{}"
+                    body = json.loads(raw.decode("utf-8"))
+                    if not isinstance(body, dict):
+                        raise ApiError(400, "request body must be a JSON object")
+                with app.lock:
+                    status, payload = _routes(
+                        app, method, self.path.split("?")[0], body, actor
+                    )
+            except json.JSONDecodeError as e:
+                status, payload = 400, {"error": f"bad JSON: {e}"}
+            except ApiError as e:
+                status, payload = e.status, {"error": str(e)}
+            except EngineError as e:
+                status, payload = 409, {"error": str(e)}
+            self._reply(status, payload)
+
+        def do_GET(self) -> None:
+            self._dispatch("GET")
+
+        def do_POST(self) -> None:
+            self._dispatch("POST")
+
+        def log_message(self, fmt: str, *args: Any) -> None:
+            pass
+
+    return Handler
+
+
+def create_server(
+    store: Store | None = None, host: str = "127.0.0.1", port: int = 8321
+) -> ThreadingHTTPServer:
+    app = _App(store or MemoryStore())
+    return ThreadingHTTPServer((host, port), make_handler(app))
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="redline API (memory store)")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8321)
+    args = parser.parse_args()
+    httpd = create_server(host=args.host, port=args.port)
+    print(f"redline api listening on http://{args.host}:{args.port}")
+    httpd.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

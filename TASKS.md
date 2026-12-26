@@ -9,5 +9,6 @@
 - [ ] M2 -> M3 pilot-readiness track:
   - [x] `db/schema.sql` PostgreSQL 16 DDL + dataclass↔DDL parity tests
   - [x] `web/` Next.js candidate editor MVP + TS↔Python wire contract tests
-  - [ ] Wire editor submissions into engine ingestion (API + Postgres persistence)
+  - [x] Wire editor submissions into engine ingestion (API + Postgres persistence) — `srv/` stdlib API + `Store` port, `pgstore` psycopg path, Next proxy routes, live ScoreReport round-trip
+  - [ ] Live-Postgres integration test (compose/testcontainer DB)
   - [ ] Design-partner pilot & held-out real eval (gate for M3 promotion)
