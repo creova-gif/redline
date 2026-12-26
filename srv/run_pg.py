@@ -6,6 +6,7 @@ loads on this path — ``python -m srv.api`` stays stdlib-pure.
     python -m srv.run_pg --dsn "postgresql://..." [--init-db] [--port 8321]
 """
 import argparse
+import os
 from pathlib import Path
 
 from srv.api import create_server
@@ -24,11 +25,19 @@ def main() -> None:
         action="store_true",
         help="apply db/schema.sql (idempotent) before serving",
     )
+    parser.add_argument(
+        "--secret",
+        default=os.environ.get("REDLINE_API_SECRET"),
+        help="signing secret for licenses + share tokens (env: "
+        "REDLINE_API_SECRET)",
+    )
     args = parser.parse_args()
     store = connect(args.dsn)
     if args.init_db:
         store.apply_schema(_SCHEMA.read_text())
-    httpd = create_server(store, host=args.host, port=args.port)
+    httpd = create_server(
+        store, host=args.host, port=args.port, secret=args.secret
+    )
     print(f"redline api (postgres) listening on http://{args.host}:{args.port}")
     httpd.serve_forever()
 

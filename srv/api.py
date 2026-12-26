@@ -11,13 +11,27 @@ Run (postgres):       python -m srv.run_pg --dsn "..." --port 8321
 """
 import argparse
 import json
+import os
 import threading
+from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
+from ee.license import (
+    Feature,
+    LicenseError,
+    require_feature,
+    verify_license,
+)
 from src.audit import AuditEvent
 from src.engine import Engine, EngineError
 from src.schemas import SchemaError, Submission, from_dict, to_dict
+from srv.share import (
+    ShareError,
+    mint_share_token,
+    proof_of_work_doc,
+    verify_share_token,
+)
 from srv.store import MemoryStore, Store
 
 RUBRIC_VERSION = "v1"
@@ -36,9 +50,13 @@ def _new_events(engine: Engine, since: int) -> tuple[AuditEvent, ...]:
 class _App:
     """Holds engine + store; each handler runs under a lock."""
 
-    def __init__(self, store: Store) -> None:
+    def __init__(self, store: Store, secret: str | None = None) -> None:
         self.engine = Engine()
         self.store = store
+        # single deployment secret signs licenses and share tokens in
+        # the pilot config (documented; separate secrets land with real
+        # provisioning)
+        self.secret = secret
         self.lock = threading.Lock()
 
     # -- operations (called under self.lock) ----------------------------
@@ -110,6 +128,50 @@ class _App:
         )
         return report
 
+    def share_report(
+        self, report_id: str, license_token: str, now: str
+    ) -> dict[str, Any]:
+        if not self.secret:
+            raise ApiError(403, "sharing is not configured on this deployment")
+        if report_id not in self.engine.reports:
+            raise ApiError(404, f"unknown report {report_id}")
+        try:
+            lic = verify_license(license_token, self.secret, now=now)
+            require_feature(lic, Feature.PROOF_OF_WORK_PAGES)
+        except LicenseError as e:
+            raise ApiError(403, str(e)) from e
+        token = mint_share_token(
+            report_id=report_id, issued_at=now, secret=self.secret
+        )
+        return {
+            "token": token,
+            "path": f"/proof/{token}",
+            "report_id": report_id,
+        }
+
+    def public_proof(self, token: str) -> dict[str, Any]:
+        try:
+            report_id = verify_share_token(token, self.secret or "")
+        except ShareError as e:
+            raise ApiError(403, str(e)) from e
+        report = self.engine.reports.get(report_id)
+        if report is None:
+            raise ApiError(404, f"unknown report {report_id}")
+        ev = next(
+            (
+                e
+                for e in self.engine.audit
+                if e.entity_id == report_id and e.action == "assessment.scored"
+            ),
+            None,
+        )
+        attestation = (
+            {"action": ev.action, "seq": ev.seq, "digest": ev.digest}
+            if ev
+            else None
+        )
+        return proof_of_work_doc(report, attestation=attestation)
+
 
 def _typed(doc: dict[str, Any], type_name: str):
     try:
@@ -144,6 +206,18 @@ def _routes(app: _App, method: str, path: str,
         if r is None:
             raise ApiError(404, f"unknown report {rid}")
         return 200, to_dict(r)
+    if method == "POST" and path.endswith("/share") and path.startswith(
+        "/v1/reports/"
+    ):
+        assert body is not None
+        rid = path.split("/")[3]
+        license_token = str(body.get("license", ""))
+        if not license_token:
+            raise ApiError(400, "missing license token")
+        now = str(body.get("now", "")) or datetime.now(UTC).isoformat()
+        return 201, app.share_report(rid, license_token, now)
+    if method == "GET" and path.startswith("/v1/share/"):
+        return 200, app.public_proof(path.rsplit("/", 1)[-1])
     if method == "POST" and path == "/v1/proposals":
         assert body is not None
         record = body.get("record", body)
@@ -214,9 +288,12 @@ def make_handler(app: _App):
 
 
 def create_server(
-    store: Store | None = None, host: str = "127.0.0.1", port: int = 8321
+    store: Store | None = None,
+    host: str = "127.0.0.1",
+    port: int = 8321,
+    secret: str | None = None,
 ) -> ThreadingHTTPServer:
-    app = _App(store or MemoryStore())
+    app = _App(store or MemoryStore(), secret=secret)
     return ThreadingHTTPServer((host, port), make_handler(app))
 
 
@@ -224,8 +301,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="redline API (memory store)")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8321)
+    parser.add_argument(
+        "--secret",
+        default=os.environ.get("REDLINE_API_SECRET"),
+        help="signing secret for licenses + share tokens (env: "
+        "REDLINE_API_SECRET)",
+    )
     args = parser.parse_args()
-    httpd = create_server(host=args.host, port=args.port)
+    httpd = create_server(host=args.host, port=args.port, secret=args.secret)
     print(f"redline api listening on http://{args.host}:{args.port}")
     httpd.serve_forever()
 

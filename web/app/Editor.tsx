@@ -25,6 +25,7 @@ export default function Editor() {
   const [ids, setIds] = useState({ tenant: "demo-tenant", assessment: "" });
   const [report, setReport] = useState<Report | null>(null);
   const [submitErr, setSubmitErr] = useState("");
+  const [proofPath, setProofPath] = useState("");
 
   useEffect(() => {
     fetch("/api/assessments")
@@ -80,9 +81,27 @@ export default function Editor() {
     setOut(buildDoc());
   };
 
+  const shareReport = async () => {
+    if (!report) return;
+    setSubmitErr("");
+    setProofPath("");
+    const res = await fetch("/api/share", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ report_id: report.id }),
+    });
+    const payload = await res.json();
+    if (!res.ok) {
+      setSubmitErr(payload.error ?? `share error ${res.status}`);
+      return;
+    }
+    setProofPath(payload.path);
+  };
+
   const submitToEngine = async () => {
     setSubmitErr("");
     setReport(null);
+    setProofPath("");
     const res = await fetch("/api/submissions", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -200,6 +219,9 @@ export default function Editor() {
         >
           Submit to engine
         </button>
+        {report && (
+          <button onClick={shareReport}>Get proof-of-work link</button>
+        )}
         {out && (
           <button
             onClick={() => {
@@ -219,6 +241,11 @@ export default function Editor() {
       {out && <pre className="out">{JSON.stringify(out, null, 2)}</pre>}
       {submitErr && <p className="flaw-hint">engine: {submitErr}</p>}
       {report && <pre className="out">{JSON.stringify(report, null, 2)}</pre>}
+      {proofPath && (
+        <p className="flaw-hint">
+          public proof-of-work: <a href={proofPath}>{proofPath}</a>
+        </p>
+      )}
     </section>
   );
 }
