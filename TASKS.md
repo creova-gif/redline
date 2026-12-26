@@ -6,3 +6,8 @@
 - [x] Day 3: Frontier core & reproducible `benchmarks/` + `evals/`
 - [x] Day 4: Commercial `/ee` boundary & `docs/THREAT_MODEL.md` controls
 - [x] Day 5: End-to-end verification & promote moat register `M1 -> M2`
+- [ ] M2 -> M3 pilot-readiness track:
+  - [x] `db/schema.sql` PostgreSQL 16 DDL + dataclass↔DDL parity tests
+  - [x] `web/` Next.js candidate editor MVP + TS↔Python wire contract tests
+  - [ ] Wire editor submissions into engine ingestion (API + Postgres persistence)
+  - [ ] Design-partner pilot & held-out real eval (gate for M3 promotion)

@@ -10,3 +10,6 @@ docs/word/
 evals/results/
 Dockerfile
 .dockerignore
+web/node_modules/
+web/.next/
+*.tsbuildinfo

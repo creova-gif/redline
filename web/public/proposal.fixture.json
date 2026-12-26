@@ -1,0 +1,20 @@
+{
+  "type": "FlawedProposal",
+  "id": "web-fixture-prop-1",
+  "library_key": "web/fixture/freight-consolidation-memo",
+  "version": 1,
+  "domain": "freight",
+  "title": "Regional lane consolidation",
+  "body": "Memo: consolidate regional freight onto carrier X. Projected savings 40% weekly. Pilot carrier onboarding next month.",
+  "flaws": [
+    {
+      "id": "f1",
+      "kind": "unit_error",
+      "severity": "critical",
+      "anchor": { "start": 69, "end": 72 },
+      "description": "Savings quoted weekly with annualized assumptions.",
+      "ground_truth_fix": "~8% annualized after deadhead repositioning."
+    }
+  ],
+  "result_tag": "synthetic"
+}

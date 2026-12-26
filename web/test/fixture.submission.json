@@ -1,0 +1,36 @@
+{
+  "type": "Submission",
+  "id": "web-fixture-sub-1",
+  "tenant_id": "demo-tenant",
+  "assessment_id": "web-demo-assessment",
+  "submitted_at": "2026-12-25T11:10:00Z",
+  "edits": [
+    {
+      "kind": "replace",
+      "anchor": {
+        "start": 69,
+        "end": 72
+      },
+      "before": "40%",
+      "after": "8% annualized",
+      "at": "2026-12-25T11:05:00Z"
+    }
+  ],
+  "comments": [
+    {
+      "anchor": {
+        "start": 69,
+        "end": 72
+      },
+      "text": "Weekly vs annualized mismatch — units look wrong.",
+      "at": "2026-12-25T11:00:00Z"
+    }
+  ],
+  "telemetry": [
+    {
+      "kind": "ai_prompt",
+      "at": "2026-12-25T11:01:00Z",
+      "payload_hash": "7e25852f26cc4a271cc964396d5da3bfe7ab943d33837b45e90dceeb5f7fe115"
+    }
+  ]
+}

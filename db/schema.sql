@@ -1,0 +1,138 @@
+-- Redline — PostgreSQL 16 schema (pilot persistence layer).
+-- Mirrors src/schemas.py; tests/test_db_schema.py enforces parity.
+-- Tenants own their rows; flawed_proposals are platform assets (no tenant).
+CREATE TABLE tenants (
+    id           text PRIMARY KEY,
+    slug         text NOT NULL UNIQUE,
+    display_name text NOT NULL,
+    created_at   timestamptz NOT NULL
+);
+
+CREATE TABLE roles (
+    id          text PRIMARY KEY,
+    tenant_id   text NOT NULL REFERENCES tenants(id),
+    title       text NOT NULL,
+    domain      text NOT NULL,
+    public_slug text NOT NULL
+);
+CREATE INDEX roles_tenant_idx ON roles (tenant_id);
+
+CREATE TABLE candidates (
+    id           text PRIMARY KEY,
+    tenant_id    text NOT NULL REFERENCES tenants(id),
+    external_ref text NOT NULL,
+    display_name text NOT NULL
+);
+CREATE INDEX candidates_tenant_idx ON candidates (tenant_id);
+
+-- Platform asset (proprietary-resources moat): no tenant_id.
+CREATE TABLE flawed_proposals (
+    id          text PRIMARY KEY,
+    library_key text NOT NULL,
+    version     integer NOT NULL CHECK (version >= 1),
+    domain      text NOT NULL,
+    title       text NOT NULL,
+    body        text NOT NULL,
+    result_tag  text NOT NULL,
+    UNIQUE (library_key, version)
+);
+
+CREATE TABLE planted_flaws (
+    id                text PRIMARY KEY,
+    proposal_id       text NOT NULL REFERENCES flawed_proposals(id) ON DELETE CASCADE,
+    kind              text NOT NULL,
+    severity          text NOT NULL,
+    anchor_start      integer NOT NULL CHECK (anchor_start >= 0),
+    anchor_end        integer NOT NULL CHECK (anchor_end > anchor_start),
+    description       text NOT NULL,
+    ground_truth_fix  text NOT NULL
+);
+CREATE INDEX planted_flaws_proposal_idx ON planted_flaws (proposal_id);
+
+CREATE TABLE assessments (
+    id           text PRIMARY KEY,
+    tenant_id    text NOT NULL REFERENCES tenants(id),
+    candidate_id text NOT NULL REFERENCES candidates(id),
+    role_id      text NOT NULL REFERENCES roles(id),
+    proposal_id  text NOT NULL REFERENCES flawed_proposals(id),
+    status       text NOT NULL,
+    assigned_at  timestamptz NOT NULL,
+    due_at       timestamptz NOT NULL
+);
+CREATE INDEX assessments_tenant_idx ON assessments (tenant_id);
+CREATE INDEX assessments_candidate_idx ON assessments (candidate_id);
+
+CREATE TABLE submissions (
+    id            text PRIMARY KEY,
+    tenant_id     text NOT NULL REFERENCES tenants(id),
+    assessment_id text NOT NULL REFERENCES assessments(id),
+    submitted_at  timestamptz NOT NULL
+);
+CREATE INDEX submissions_tenant_idx ON submissions (tenant_id);
+
+-- Child rows carry an ordinal to preserve tuple ordering.
+CREATE TABLE edits (
+    submission_id text NOT NULL REFERENCES submissions(id) ON DELETE CASCADE,
+    ordinal       integer NOT NULL,
+    kind          text NOT NULL,
+    anchor_start  integer NOT NULL CHECK (anchor_start >= 0),
+    anchor_end    integer NOT NULL CHECK (anchor_end > anchor_start),
+    before_text   text NOT NULL,
+    after_text    text NOT NULL,
+    at            timestamptz NOT NULL,
+    PRIMARY KEY (submission_id, ordinal)
+);
+
+CREATE TABLE comments (
+    submission_id text NOT NULL REFERENCES submissions(id) ON DELETE CASCADE,
+    ordinal       integer NOT NULL,
+    anchor_start  integer NOT NULL CHECK (anchor_start >= 0),
+    anchor_end    integer NOT NULL CHECK (anchor_end > anchor_start),
+    text          text NOT NULL,
+    at            timestamptz NOT NULL,
+    PRIMARY KEY (submission_id, ordinal)
+);
+
+-- Raw AI prompt text is never stored: payload_hash only (THREAT_MODEL).
+CREATE TABLE telemetry_events (
+    submission_id text NOT NULL REFERENCES submissions(id) ON DELETE CASCADE,
+    ordinal       integer NOT NULL,
+    kind          text NOT NULL,
+    at            timestamptz NOT NULL,
+    payload_hash  text NOT NULL,
+    PRIMARY KEY (submission_id, ordinal)
+);
+
+CREATE TABLE score_reports (
+    id             text PRIMARY KEY,
+    tenant_id      text NOT NULL REFERENCES tenants(id),
+    assessment_id  text NOT NULL REFERENCES assessments(id),
+    rubric_version text NOT NULL,
+    result_tag     text NOT NULL,
+    created_at     timestamptz NOT NULL
+);
+CREATE INDEX score_reports_tenant_idx ON score_reports (tenant_id);
+
+CREATE TABLE rubric_scores (
+    report_id text NOT NULL REFERENCES score_reports(id) ON DELETE CASCADE,
+    dimension text NOT NULL,
+    score     double precision NOT NULL CHECK (score >= 0),
+    max_score double precision NOT NULL DEFAULT 1.0,
+    evidence  jsonb NOT NULL DEFAULT '[]',
+    PRIMARY KEY (report_id, dimension)
+);
+
+-- Hash-chained audit trail (ADR-003): seq + digest links.
+CREATE TABLE audit_events (
+    seq          bigint PRIMARY KEY,
+    at           timestamptz NOT NULL,
+    actor        text NOT NULL,
+    action       text NOT NULL,
+    entity_type  text NOT NULL,
+    entity_id    text NOT NULL,
+    tenant_id    text NOT NULL,
+    payload      jsonb NOT NULL DEFAULT '{}',
+    prev_digest  text NOT NULL,
+    digest       text NOT NULL
+);
+CREATE INDEX audit_events_tenant_idx ON audit_events (tenant_id);
