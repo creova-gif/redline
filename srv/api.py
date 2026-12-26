@@ -48,8 +48,9 @@ class _App:
         prop = self.engine.register_proposal(
             _typed(doc, "FlawedProposal"), at=at, actor=actor
         )
-        self.store.put_proposal(prop)
+        # audit first: if the entity write fails the chain stays whole
         self.store.append_audit(_new_events(self.engine, since))
+        self.store.put_proposal(prop)
         return prop
 
     def assign(self, body: dict[str, Any], actor: str):
@@ -67,8 +68,8 @@ class _App:
             due_at=str(body["due_at"]),
             actor=actor,
         )
-        self.store.put_assessment(a)
         self.store.append_audit(_new_events(self.engine, since))
+        self.store.put_assessment(a)
         return a
 
     def submit_and_score(self, doc: dict[str, Any], actor: str):
@@ -90,21 +91,23 @@ class _App:
             submitted_at=sub_in.submitted_at,
             actor=actor,
         )
+        self.store.append_audit(_new_events(self.engine, since))
         self.store.put_submission(sub)
         self.store.put_assessment(
             self.engine.assessments[sub_in.assessment_id]
         )
+        since = len(self.engine.audit)
         report = self.engine.score(
             sub_in.assessment_id,
             rubric_version=RUBRIC_VERSION,
             created_at=sub.submitted_at,
             actor=actor,
         )
+        self.store.append_audit(_new_events(self.engine, since))
         self.store.put_report(report)
         self.store.put_assessment(
             self.engine.assessments[sub_in.assessment_id]
         )
-        self.store.append_audit(_new_events(self.engine, since))
         return report
 
 
@@ -192,6 +195,10 @@ def make_handler(app: _App):
                 status, payload = e.status, {"error": str(e)}
             except EngineError as e:
                 status, payload = 409, {"error": str(e)}
+            # request boundary: store failures (FK, conn) must map to a
+            # JSON 500, never a dropped connection
+            except Exception as e:  # noqa: BLE001
+                status, payload = 500, {"error": f"internal: {e}"}
             self._reply(status, payload)
 
         def do_GET(self) -> None:

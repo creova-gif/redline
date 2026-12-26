@@ -10,5 +10,5 @@
   - [x] `db/schema.sql` PostgreSQL 16 DDL + dataclass↔DDL parity tests
   - [x] `web/` Next.js candidate editor MVP + TS↔Python wire contract tests
   - [x] Wire editor submissions into engine ingestion (API + Postgres persistence) — `srv/` stdlib API + `Store` port, `pgstore` psycopg path, Next proxy routes, live ScoreReport round-trip
-  - [ ] Live-Postgres integration test (compose/testcontainer DB)
+  - [x] Live-Postgres integration test (`compose.yaml` + `REDLINE_TEST_DSN` gate, CI postgres:16 service) — caught cursor-API, timestamp-round-trip, and audit-gap issues
   - [ ] Design-partner pilot & held-out real eval (gate for M3 promotion)

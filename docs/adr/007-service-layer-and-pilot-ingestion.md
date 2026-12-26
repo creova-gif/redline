@@ -55,6 +55,17 @@ engine never sees.
 - `test_api.py` exercises the real wire (threaded server + urllib);
   `test_pgstore.py` pins SQL shape via a recording fake connection,
   gated on the optional `psycopg` driver.
-- Live-Postgres integration tests (real `psycopg.connect`) are a
-  follow-up — they need a compose/testcontainer DB, which lands with
-  the pilot environment.
+- `test_pg_integration.py` runs the same flow against a live
+  postgres:16 (`compose.yaml` locally — host port 5433, a CI service
+  container on push) gated on `REDLINE_TEST_DSN`. It verified two
+  corrections the fake could not catch:
+  - `executemany` is a **Cursor** method in psycopg3 — store ops use
+    `with conn.cursor()`.
+  - **Timestamps are `text` columns, not `timestamptz`** — Postgres
+    normalizes `"...Z"` to `"+00:00"` on read, which silently corrupts
+    audit digests and export checksums that commit to the wire string.
+    ISO-8601 text round-trips byte-exact and still sorts correctly.
+  - **Audit writes precede entity writes** — if a store call fails
+    (e.g. FK violation → JSON 500), the attempted transition still
+    lands in `audit_events`, keeping the persisted chain contiguous
+    and `AuditLog`-verifiable end-to-end.

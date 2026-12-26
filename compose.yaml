@@ -1,0 +1,24 @@
+# Local pilot Postgres for redline (M2->M3).
+#   docker compose up -d db
+#   psql -f db/seed_demo.sql "postgresql://redline:redline@localhost:5433/redline"
+#   python -m srv.run_pg --dsn "postgresql://redline:redline@localhost:5433/redline" --init-db
+# Credentials here are local-dev only — never for deployed environments.
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: redline
+      POSTGRES_PASSWORD: redline
+      POSTGRES_DB: redline
+    ports:
+      - "5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U redline -d redline"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    volumes:
+      - redline-pg:/var/lib/postgresql/data
+
+volumes:
+  redline-pg:

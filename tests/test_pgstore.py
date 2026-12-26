@@ -79,6 +79,9 @@ class FakeConn:
     def __init__(self) -> None:
         self.calls: list = []
 
+    def cursor(self):
+        return FakeCursor(self)
+
     def execute(self, sql, params=None):
         self.calls.append(("execute", sql, params))
         return FakeCursor(self)

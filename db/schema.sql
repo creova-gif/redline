@@ -1,11 +1,14 @@
 -- Redline — PostgreSQL 16 schema (pilot persistence layer).
 -- Mirrors src/schemas.py; tests/test_db_schema.py enforces parity.
 -- Tenants own their rows; flawed_proposals are platform assets (no tenant).
+-- ISO-8601 timestamps are stored as text: audit digests and export
+-- checksums commit to the wire string, so values must round-trip
+-- byte-exact (timestamptz would normalize "...Z" to "+00:00").
 CREATE TABLE IF NOT EXISTS tenants (
     id           text PRIMARY KEY,
     slug         text NOT NULL UNIQUE,
     display_name text NOT NULL,
-    created_at   timestamptz NOT NULL
+    created_at   text NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS roles (
@@ -56,8 +59,8 @@ CREATE TABLE IF NOT EXISTS assessments (
     role_id      text NOT NULL REFERENCES roles(id),
     proposal_id  text NOT NULL REFERENCES flawed_proposals(id),
     status       text NOT NULL,
-    assigned_at  timestamptz NOT NULL,
-    due_at       timestamptz NOT NULL
+    assigned_at  text NOT NULL,
+    due_at       text NOT NULL
 );
 CREATE INDEX IF NOT EXISTS assessments_tenant_idx ON assessments (tenant_id);
 CREATE INDEX IF NOT EXISTS assessments_candidate_idx ON assessments (candidate_id);
@@ -66,7 +69,7 @@ CREATE TABLE IF NOT EXISTS submissions (
     id            text PRIMARY KEY,
     tenant_id     text NOT NULL REFERENCES tenants(id),
     assessment_id text NOT NULL REFERENCES assessments(id),
-    submitted_at  timestamptz NOT NULL
+    submitted_at  text NOT NULL
 );
 CREATE INDEX IF NOT EXISTS submissions_tenant_idx ON submissions (tenant_id);
 
@@ -79,7 +82,7 @@ CREATE TABLE IF NOT EXISTS edits (
     anchor_end    integer NOT NULL CHECK (anchor_end > anchor_start),
     before_text   text NOT NULL,
     after_text    text NOT NULL,
-    at            timestamptz NOT NULL,
+    at            text NOT NULL,
     PRIMARY KEY (submission_id, ordinal)
 );
 
@@ -89,7 +92,7 @@ CREATE TABLE IF NOT EXISTS comments (
     anchor_start  integer NOT NULL CHECK (anchor_start >= 0),
     anchor_end    integer NOT NULL CHECK (anchor_end > anchor_start),
     text          text NOT NULL,
-    at            timestamptz NOT NULL,
+    at            text NOT NULL,
     PRIMARY KEY (submission_id, ordinal)
 );
 
@@ -98,7 +101,7 @@ CREATE TABLE IF NOT EXISTS telemetry_events (
     submission_id text NOT NULL REFERENCES submissions(id) ON DELETE CASCADE,
     ordinal       integer NOT NULL,
     kind          text NOT NULL,
-    at            timestamptz NOT NULL,
+    at            text NOT NULL,
     payload_hash  text NOT NULL,
     PRIMARY KEY (submission_id, ordinal)
 );
@@ -109,7 +112,7 @@ CREATE TABLE IF NOT EXISTS score_reports (
     assessment_id  text NOT NULL REFERENCES assessments(id),
     rubric_version text NOT NULL,
     result_tag     text NOT NULL,
-    created_at     timestamptz NOT NULL
+    created_at     text NOT NULL
 );
 CREATE INDEX IF NOT EXISTS score_reports_tenant_idx ON score_reports (tenant_id);
 
@@ -125,7 +128,7 @@ CREATE TABLE IF NOT EXISTS rubric_scores (
 -- Hash-chained audit trail (ADR-003): seq + digest links.
 CREATE TABLE IF NOT EXISTS audit_events (
     seq          bigint PRIMARY KEY,
-    at           timestamptz NOT NULL,
+    at           text NOT NULL,
     actor        text NOT NULL,
     action       text NOT NULL,
     entity_type  text NOT NULL,
