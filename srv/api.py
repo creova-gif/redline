@@ -352,6 +352,11 @@ class _App:
         a = self.engine.assessments.get(tok.assessment_id)
         if a is None:
             raise ApiError(404, "unknown or expired invite")
+        # the redacted invite doc never exposes tenant_id, so the
+        # server injects it — the token already pins the tenant. A
+        # supplied value must still match.
+        if not doc.get("tenant_id"):
+            doc = {**doc, "tenant_id": a.tenant_id}
         sub_in = _typed(doc, "Submission")
         assert isinstance(sub_in, Submission)
         if sub_in.assessment_id != tok.assessment_id:

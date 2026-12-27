@@ -94,3 +94,32 @@ export interface Submission {
   comments: Comment[];
   telemetry: TelemetryEvent[];
 }
+
+/**
+ * Redacted candidate-facing doc served by GET /v1/invite/{token}
+ * (ADR-012). Flaws, ground-truth fixes and tenant_id never leave
+ * the server — mirrors srv/candidate.invite_doc.
+ */
+export interface CandidateInvite {
+  type: "CandidateInvite";
+  assessment_id: string;
+  status: AssessmentStatus;
+  assigned_at: string;
+  due_at: string;
+  proposal: {
+    id: string;
+    title: string;
+    domain: Domain;
+    version: number;
+    body: string;
+  };
+}
+
+/** Response of POST /v1/invite/{token}/submit — never a ScoreReport. */
+export interface SubmissionAccepted {
+  type: "SubmissionAccepted";
+  submission_id: string;
+  assessment_id: string;
+  attestation: { action: string; seq: number; digest: string };
+  report_id: string;
+}

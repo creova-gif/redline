@@ -195,6 +195,29 @@ class CandidateApiTestCase(unittest.TestCase):
         )
         self.assertEqual(status, 403)
 
+    def test_candidate_submit_tenant_injected_when_omitted(self):
+        """The invite doc is redacted — candidates never see tenant_id,
+        so the server pins it from the token's assessment."""
+        aid = self._assessment()
+        token = self._invite(aid)["token"]
+        sub = {
+            k: v for k, v in SUBMISSION_DOC.items() if k != "tenant_id"
+        }
+        sub["assessment_id"] = aid
+        status, doc = _req(
+            self.base, "POST", f"/v1/invite/{token}/submit", sub
+        )
+        self.assertEqual(status, 201, doc)
+        self.assertEqual(doc["type"], "SubmissionAccepted")
+        # landed under the pinned tenant, not a caller-supplied one
+        s, a = _req(
+            self.base, "GET", f"/v1/assessments/{aid}",
+            key=self.tenant_key,
+        )
+        self.assertEqual(s, 200)
+        self.assertEqual(a["tenant_id"], "demo-tenant")
+        self.assertEqual(a["status"], "scored")
+
     def test_forged_token_submit_403(self):
         sub = dict(SUBMISSION_DOC, assessment_id="asmt_x")
         status, _ = _req(
