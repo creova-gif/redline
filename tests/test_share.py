@@ -12,7 +12,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 from ee.license import Tier, issue_license
-from srv.api import create_server
+from srv.api import bootstrap_key, create_server
 from srv.share import mint_share_token
 from srv.store import MemoryStore
 
@@ -36,13 +36,22 @@ def _license(**kw) -> str:
     )
 
 
-def _req(base: str, method: str, path: str, body=None, actor="test"):
+TENANT_KEY = ""
+PLATFORM_KEY = ""
+
+
+def _req(base: str, method: str, path: str, body=None, actor="test",
+         key: str | None = None):  # None -> TENANT_KEY; "" -> none
     data = json.dumps(body).encode() if body is not None else None
+    headers = {"Content-Type": "application/json", "X-Actor": actor}
+    k = TENANT_KEY if key is None else key
+    if k:
+        headers["X-Api-Key"] = k
     req = urllib.request.Request(
         base + path,
         data=data,
         method=method,
-        headers={"Content-Type": "application/json", "X-Actor": actor},
+        headers=headers,
     )
     try:
         with urllib.request.urlopen(req) as r:
@@ -60,7 +69,10 @@ class ShareTestCase(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        global TENANT_KEY, PLATFORM_KEY
         cls.store = MemoryStore()
+        TENANT_KEY, _ = bootstrap_key(cls.store, "tenant:demo-tenant")
+        PLATFORM_KEY, _ = bootstrap_key(cls.store, "platform")
         cls.httpd = create_server(cls.store, port=0, secret=SECRET)
         port = cls.httpd.server_address[1]
         cls.base = f"http://127.0.0.1:{port}"
@@ -79,6 +91,7 @@ class ShareTestCase(unittest.TestCase):
             "POST",
             "/v1/proposals",
             {"record": PROPOSAL_DOC, "at": "2026-12-25T08:00:00Z"},
+            key=PLATFORM_KEY,
         )
         type(self).n += 1
         status, doc = _req(
@@ -113,7 +126,9 @@ class ShareTestCase(unittest.TestCase):
         self.assertEqual(doc["report_id"], rid)
         self.assertTrue(doc["path"].startswith("/proof/"))
 
-        status, proof = _req(self.base, "GET", f"/v1/share/{doc['token']}")
+        status, proof = _req(
+            self.base, "GET", f"/v1/share/{doc['token']}", key=""
+        )
         self.assertEqual(status, 200, proof)
         self.assertEqual(proof["type"], "ProofOfWork")
         self.assertEqual(proof["report_id"], rid)
@@ -165,7 +180,9 @@ class ShareTestCase(unittest.TestCase):
         self.assertEqual(status, 404)
 
     def test_share_no_secret_configured_403(self):
-        httpd = create_server(MemoryStore(), port=0)  # no secret
+        store = MemoryStore()  # no secret on the server below
+        k, _ = bootstrap_key(store, "tenant:demo-tenant")
+        httpd = create_server(store, port=0)
         port = httpd.server_address[1]
         t = threading.Thread(target=httpd.serve_forever)
         t.start()
@@ -175,6 +192,7 @@ class ShareTestCase(unittest.TestCase):
                 "POST",
                 "/v1/reports/rep_x/share",
                 {"license": _license(), "now": NOW},
+                key=k,
             )
             self.assertEqual(status, 403)
             self.assertIn("not configured", _err["error"])
@@ -184,7 +202,7 @@ class ShareTestCase(unittest.TestCase):
             t.join(timeout=5)
 
     def test_public_proof_forged_token_403(self):
-        status, _ = _req(self.base, "GET", "/v1/share/AAAA.forged")
+        status, _ = _req(self.base, "GET", "/v1/share/AAAA.forged", key="")
         self.assertEqual(status, 403)
 
     def test_public_proof_unknown_report_404(self):
@@ -192,7 +210,7 @@ class ShareTestCase(unittest.TestCase):
         token = mint_share_token(
             report_id="rep_missing", issued_at=NOW, secret=SECRET
         )
-        status, _ = _req(self.base, "GET", f"/v1/share/{token}")
+        status, _ = _req(self.base, "GET", f"/v1/share/{token}", key="")
         self.assertEqual(status, 404)
 
 

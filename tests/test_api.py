@@ -11,7 +11,7 @@ import urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
-from srv.api import create_server
+from srv.api import bootstrap_key, create_server
 from srv.store import MemoryStore
 
 WEB = Path(__file__).resolve().parent.parent / "web"
@@ -20,14 +20,24 @@ SUBMISSION_DOC = json.loads(
     (WEB / "test" / "fixture.submission.json").read_text()
 )
 
+TENANT_KEY = ""
+PLATFORM_KEY = ""
 
-def _req(base: str, method: str, path: str, body=None, actor="test"):
+
+def _req(
+    base: str, method: str, path: str, body=None, actor="test",
+    key: str | None = None,  # None -> TENANT_KEY; "" -> no credential
+):
     data = json.dumps(body).encode() if body is not None else None
+    headers = {"Content-Type": "application/json", "X-Actor": actor}
+    k = TENANT_KEY if key is None else key
+    if k:
+        headers["X-Api-Key"] = k
     req = urllib.request.Request(
         base + path,
         data=data,
         method=method,
-        headers={"Content-Type": "application/json", "X-Actor": actor},
+        headers=headers,
     )
     try:
         with urllib.request.urlopen(req) as r:
@@ -46,7 +56,10 @@ class ApiTestCase(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        global TENANT_KEY, PLATFORM_KEY
         cls.store = MemoryStore()
+        TENANT_KEY, _ = bootstrap_key(cls.store, "tenant:demo-tenant")
+        PLATFORM_KEY, _ = bootstrap_key(cls.store, "platform")
         cls.httpd = create_server(cls.store, port=0)
         cls.port = cls.httpd.server_address[1]
         cls.base = f"http://127.0.0.1:{cls.port}"
@@ -90,6 +103,7 @@ class ApiTestCase(unittest.TestCase):
             "POST",
             "/v1/proposals",
             {"record": PROPOSAL_DOC, "at": "2026-12-25T08:00:00Z"},
+            key=PLATFORM_KEY,
         )
         self.assertEqual(status, 201, doc)
         aid = self.assign()
@@ -124,6 +138,7 @@ class ApiTestCase(unittest.TestCase):
             "POST",
             "/v1/proposals",
             {"record": PROPOSAL_DOC, "at": "2026-12-25T08:00:00Z"},
+            key=PLATFORM_KEY,
         )
         aid = self.assign()
         sub = dict(SUBMISSION_DOC, assessment_id=aid, tenant_id="evil-tenant")
@@ -162,7 +177,7 @@ class ApiTestCase(unittest.TestCase):
             "POST",
             "/v1/assessments",
             {
-                "tenant_id": "t",
+                "tenant_id": "demo-tenant",
                 "candidate_id": "c",
                 "role_id": "r",
                 "proposal_id": "prop_missing",
@@ -178,6 +193,7 @@ class ApiTestCase(unittest.TestCase):
             "POST",
             "/v1/proposals",
             {"record": PROPOSAL_DOC, "at": "2026-12-25T08:00:00Z"},
+            key=PLATFORM_KEY,
         )
         aid = self.assign()
         sub = dict(SUBMISSION_DOC, assessment_id=aid)

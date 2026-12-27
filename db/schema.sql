@@ -137,6 +137,20 @@ CREATE TABLE IF NOT EXISTS outcomes (
 );
 CREATE INDEX IF NOT EXISTS outcomes_tenant_idx ON outcomes (tenant_id);
 
+-- API credentials (srv/auth): only the SHA-256 of the bearer is stored.
+-- scope 'platform' = proposal-library admin (tenant_id NULL);
+-- scope 'tenant' = bound to one tenant's rows.
+CREATE TABLE IF NOT EXISTS api_keys (
+    id         text PRIMARY KEY,
+    tenant_id  text REFERENCES tenants(id),
+    scope      text NOT NULL CHECK (scope IN ('tenant', 'platform')),
+    key_hash   text NOT NULL UNIQUE,
+    label      text NOT NULL,
+    created_at text NOT NULL,
+    revoked_at text
+);
+CREATE INDEX IF NOT EXISTS api_keys_tenant_idx ON api_keys (tenant_id);
+
 -- Hash-chained audit trail (ADR-003): seq + digest links.
 CREATE TABLE IF NOT EXISTS audit_events (
     seq          bigint PRIMARY KEY,

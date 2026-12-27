@@ -16,7 +16,7 @@ from pathlib import Path
 from src.audit import AuditLog
 from src.engine import Engine, EngineError
 from src.schemas import AssessmentStatus, SchemaError, from_dict
-from srv.api import create_server
+from srv.api import bootstrap_key, create_server
 from srv.store import MemoryStore
 
 WEB = Path(__file__).resolve().parent.parent / "web"
@@ -26,13 +26,17 @@ SUBMISSION_DOC = json.loads(
 )
 
 
-def _req(base: str, method: str, path: str, body=None, actor="test"):
+def _req(base: str, method: str, path: str, body=None, actor="test",
+         key: str = ""):
     data = json.dumps(body).encode() if body is not None else None
+    headers = {"Content-Type": "application/json", "X-Actor": actor}
+    if key:
+        headers["X-Api-Key"] = key
     req = urllib.request.Request(
         base + path,
         data=data,
         method=method,
-        headers={"Content-Type": "application/json", "X-Actor": actor},
+        headers=headers,
     )
     try:
         with urllib.request.urlopen(req) as r:
@@ -41,7 +45,8 @@ def _req(base: str, method: str, path: str, body=None, actor="test"):
         return e.code, json.loads(e.read())
 
 
-def _run(base: str) -> tuple[str, str]:
+def _run(base: str, tenant_key: str, platform_key: str
+             ) -> tuple[str, str]:
     """Register + assign (open) + assign + submit/score. Returns
     (open_assessment_id, scored_report_id)."""
     _req(
@@ -49,6 +54,7 @@ def _run(base: str) -> tuple[str, str]:
         "POST",
         "/v1/proposals",
         {"record": PROPOSAL_DOC, "at": "2026-12-25T08:00:00Z"},
+        key=platform_key,
     )
 
     def assign(minute: int) -> str:
@@ -64,6 +70,7 @@ def _run(base: str) -> tuple[str, str]:
                 "assigned_at": f"2026-12-25T09:{minute:02d}:00Z",
                 "due_at": "2026-12-25T18:00:00Z",
             },
+            key=tenant_key,
         )
         assert s == 201, a
         return str(a["id"])
@@ -71,7 +78,8 @@ def _run(base: str) -> tuple[str, str]:
     open_aid = assign(0)
     scored_aid = assign(1)
     sub = dict(SUBMISSION_DOC, assessment_id=scored_aid)
-    s, rep = _req(base, "POST", "/v1/submissions", sub)
+    s, rep = _req(base, "POST", "/v1/submissions", sub,
+                  key=tenant_key)
     assert s == 201, rep
     return open_aid, str(rep["id"])
 
@@ -158,12 +166,14 @@ class TestRestartDurability(unittest.TestCase):
 
     def test_restart_continues_lifecycle(self):
         store = MemoryStore()
+        tenant_key, _ = bootstrap_key(store, "tenant:demo-tenant")
+        platform_key, _ = bootstrap_key(store, "platform")
         httpd_a: ThreadingHTTPServer = create_server(store, port=0)
         base_a = f"http://127.0.0.1:{httpd_a.server_address[1]}"
         ta = threading.Thread(target=httpd_a.serve_forever)
         ta.start()
         try:
-            open_aid, report_id = _run(base_a)
+            open_aid, report_id = _run(base_a, tenant_key, platform_key)
             events_before = len(store.audit_events)
         finally:
             httpd_a.shutdown()
@@ -176,17 +186,20 @@ class TestRestartDurability(unittest.TestCase):
         tb = threading.Thread(target=httpd_b.serve_forever)
         tb.start()
         try:
-            status, rep = _req(base_b, "GET", f"/v1/reports/{report_id}")
+            status, rep = _req(base_b, "GET", f"/v1/reports/{report_id}",
+                           key=tenant_key)
             self.assertEqual(status, 200, rep)
             self.assertEqual(rep["id"], report_id)
 
-            status, a = _req(base_b, "GET", f"/v1/assessments/{open_aid}")
+            status, a = _req(base_b, "GET", f"/v1/assessments/{open_aid}",
+                         key=tenant_key)
             self.assertEqual(status, 200)
             self.assertEqual(a["status"], "assigned")
 
             # the open assessment still accepts a submission post-restart
             sub = dict(SUBMISSION_DOC, assessment_id=open_aid)
-            status, rep2 = _req(base_b, "POST", "/v1/submissions", sub)
+            status, rep2 = _req(base_b, "POST", "/v1/submissions", sub,
+                                key=tenant_key)
             self.assertEqual(status, 201, rep2)
 
             # audit continues the same chain — no re-genesis, no gap

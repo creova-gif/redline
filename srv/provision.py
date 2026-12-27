@@ -1,0 +1,73 @@
+"""Provision tenant/platform API keys against Postgres (M2->M3).
+
+The plaintext key is printed exactly once — only its SHA-256 hash is
+stored. There is no HTTP endpoint for key creation; provisioning is an
+ops action done against the database directly.
+
+Usage:
+    python -m srv.provision --dsn "postgresql://..." \
+        --tenant demo-tenant --label "pilot integration"
+    python -m srv.provision --dsn "postgresql://..." \
+        --scope platform --label "proposal admin"
+    python -m srv.provision --dsn "postgresql://..." --revoke key_abc123
+"""
+import argparse
+import os
+from datetime import UTC, datetime
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="redline API key provisioning")
+    parser.add_argument(
+        "--dsn",
+        default=os.environ.get("REDLINE_DSN"),
+        help="Postgres DSN (env: REDLINE_DSN)",
+    )
+    parser.add_argument("--tenant", help="tenant id the key is bound to")
+    parser.add_argument("--label", default="", help="human-readable key label")
+    parser.add_argument(
+        "--scope",
+        choices=["tenant", "platform"],
+        default="tenant",
+    )
+    parser.add_argument(
+        "--revoke",
+        metavar="KEY_ID",
+        help="revoke an existing key by id instead of minting",
+    )
+    args = parser.parse_args()
+    if not args.dsn:
+        parser.error("--dsn or REDLINE_DSN is required")
+
+    # psycopg-gated imports: this module only runs on the postgres path
+    from srv.auth import mint_api_key
+    from srv.pgstore import connect
+
+    store = connect(args.dsn)
+
+    if args.revoke:
+        ok = store.revoke_api_key(
+            args.revoke, datetime.now(UTC).isoformat()
+        )
+        print(f"revoked {args.revoke}" if ok
+              else f"no active key {args.revoke}")
+        return
+
+    if args.scope == "tenant" and not args.tenant:
+        parser.error("--tenant is required for tenant-scope keys")
+
+    plaintext, key = mint_api_key(
+        tenant_id=args.tenant or "",
+        label=args.label or f"{args.scope} key",
+        created_at=datetime.now(UTC).isoformat(),
+        scope=args.scope,
+    )
+    store.put_api_key(key)
+    print(f"provisioned {key.scope} key {key.id}"
+          f" (tenant: {key.tenant_id or '-'})")
+    print(f"key: {plaintext}")
+    print("store this now — only the hash is persisted")
+
+
+if __name__ == "__main__":
+    main()

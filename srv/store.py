@@ -13,11 +13,13 @@ part of this surface: the engine never sees them, and in Postgres they
 are seeded provisioning data (``db/seed_demo.sql``) — FK enforcement is
 the database's job, not the store's.
 """
+from dataclasses import replace
 from typing import NamedTuple, Protocol
 
 from ee.calibration import Outcome
 from src.audit import AuditEvent
 from src.schemas import Assessment, FlawedProposal, ScoreReport, Submission
+from srv.auth import ApiKey
 
 
 class StoredState(NamedTuple):
@@ -45,7 +47,17 @@ class Store(Protocol):
 
     def put_outcome(self, outcome: Outcome, tenant_id: str) -> None: ...
 
-    def list_outcomes(self) -> tuple[Outcome, ...]: ...
+    def list_outcomes(self, tenant_id: str) -> tuple[Outcome, ...]: ...
+
+    def put_api_key(self, key: ApiKey) -> None: ...
+
+    def resolve_api_key(self, key_hash: str) -> ApiKey | None:
+        """Look up a provisioned key by its hash; unknown -> None."""
+        ...
+
+    def revoke_api_key(self, key_id: str, at: str) -> bool:
+        """Mark a key revoked. Returns False if no active key matched."""
+        ...
 
     def load_state(self) -> StoredState:
         """Full read for engine rehydration on boot."""
@@ -61,8 +73,11 @@ class MemoryStore:
         self.submissions: dict[str, Submission] = {}
         self.reports: dict[str, ScoreReport] = {}
         self.audit_events: list[AuditEvent] = []
-        # keyed by assessment_id — latest decision wins
-        self.outcomes: dict[str, Outcome] = {}
+        # keyed by assessment_id — latest decision wins; the tenant
+        # travels with the row so calibration stays tenant-scoped
+        self.outcomes: dict[str, tuple[Outcome, str]] = {}
+        # keyed by key_hash — plaintext is never held
+        self.api_keys: dict[str, ApiKey] = {}
 
     def put_proposal(self, proposal: FlawedProposal) -> None:
         self.proposals[proposal.id] = proposal
@@ -80,10 +95,25 @@ class MemoryStore:
         self.audit_events.extend(events)
 
     def put_outcome(self, outcome: Outcome, tenant_id: str) -> None:
-        self.outcomes[outcome.assessment_id] = outcome
+        self.outcomes[outcome.assessment_id] = (outcome, tenant_id)
 
-    def list_outcomes(self) -> tuple[Outcome, ...]:
-        return tuple(self.outcomes.values())
+    def list_outcomes(self, tenant_id: str) -> tuple[Outcome, ...]:
+        return tuple(
+            o for o, t in self.outcomes.values() if t == tenant_id
+        )
+
+    def put_api_key(self, key: ApiKey) -> None:
+        self.api_keys[key.key_hash] = key
+
+    def resolve_api_key(self, key_hash: str) -> ApiKey | None:
+        return self.api_keys.get(key_hash)
+
+    def revoke_api_key(self, key_id: str, at: str) -> bool:
+        for h, k in self.api_keys.items():
+            if k.id == key_id and k.revoked_at is None:
+                self.api_keys[h] = replace(k, revoked_at=at)
+                return True
+        return False
 
     def load_state(self) -> StoredState:
         return StoredState(

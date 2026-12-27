@@ -29,6 +29,13 @@ from ee.license import (
 from src.audit import AuditEvent
 from src.engine import Engine, EngineError
 from src.schemas import ResultTag, SchemaError, Submission, from_dict, to_dict
+from srv.auth import (
+    PLATFORM_SCOPE,
+    TENANT_SCOPE,
+    ApiKey,
+    mint_api_key,
+    resolve_plaintext,
+)
 from srv.share import (
     ShareError,
     mint_share_token,
@@ -85,14 +92,18 @@ class _App:
         self.store.put_proposal(prop)
         return prop
 
-    def assign(self, body: dict[str, Any], actor: str):
+    def assign(
+        self, body: dict[str, Any], actor: str, auth_tenant: str
+    ):
         for k in ("tenant_id", "candidate_id", "role_id",
                   "proposal_id", "assigned_at", "due_at"):
             if k not in body:
                 raise ApiError(400, f"missing field {k}")
+        if str(body["tenant_id"]) != auth_tenant:
+            raise ApiError(403, "tenant_id does not match API key")
         since = len(self.engine.audit)
         a = self.engine.assign(
-            tenant_id=str(body["tenant_id"]),
+            tenant_id=auth_tenant,
             candidate_id=str(body["candidate_id"]),
             role_id=str(body["role_id"]),
             proposal_id=str(body["proposal_id"]),
@@ -104,12 +115,16 @@ class _App:
         self.store.put_assessment(a)
         return a
 
-    def submit_and_score(self, doc: dict[str, Any], actor: str):
+    def submit_and_score(
+        self, doc: dict[str, Any], actor: str, auth_tenant: str
+    ):
         sub_in = _typed(doc, "Submission")
         assert isinstance(sub_in, Submission)
+        if sub_in.tenant_id != auth_tenant:
+            raise ApiError(403, "tenant_id does not match API key")
         since = len(self.engine.audit)
         assessment = self.engine.assessments.get(sub_in.assessment_id)
-        if assessment is None:
+        if assessment is None or assessment.tenant_id != auth_tenant:
             raise ApiError(404, f"unknown assessment {sub_in.assessment_id}")
         if assessment.tenant_id != sub_in.tenant_id:
             raise ApiError(
@@ -154,11 +169,12 @@ class _App:
             raise ApiError(403, str(e)) from e
 
     def share_report(
-        self, report_id: str, license_token: str, now: str
+        self, report_id: str, license_token: str, now: str, auth_tenant: str
     ) -> dict[str, Any]:
         if not self.secret:
             raise ApiError(403, "sharing is not configured on this deployment")
-        if report_id not in self.engine.reports:
+        report = self.engine.reports.get(report_id)
+        if report is None or report.tenant_id != auth_tenant:
             raise ApiError(404, f"unknown report {report_id}")
         self._require_feature(
             license_token, Feature.PROOF_OF_WORK_PAGES, now
@@ -201,12 +217,13 @@ class _App:
         license_token: str,
         now: str,
         actor: str,
+        auth_tenant: str,
     ) -> dict[str, Any]:
         assessment_id = str(body.get("assessment_id", ""))
         if not assessment_id:
             raise ApiError(400, "missing assessment_id")
         assessment = self.engine.assessments.get(assessment_id)
-        if assessment is None:
+        if assessment is None or assessment.tenant_id != auth_tenant:
             raise ApiError(404, f"unknown assessment {assessment_id}")
         self._require_feature(license_token, Feature.ATS_CALIBRATION, now)
         if "tenant_id" in body and str(body["tenant_id"]) != (
@@ -250,7 +267,11 @@ class _App:
         }
 
     def calibration(
-        self, params: dict[str, list[str]], license_token: str, now: str
+        self,
+        params: dict[str, list[str]],
+        license_token: str,
+        now: str,
+        auth_tenant: str,
     ) -> dict[str, Any]:
         lic = self._require_feature(
             license_token, Feature.ATS_CALIBRATION, now
@@ -270,8 +291,12 @@ class _App:
             raise ApiError(400, "threshold must be a float") from None
         try:
             rep = calibrate(
-                self.engine.reports.values(),
-                self.store.list_outcomes(),
+                (
+                    r
+                    for r in self.engine.reports.values()
+                    if r.tenant_id == auth_tenant
+                ),
+                self.store.list_outcomes(auth_tenant),
                 lic,
                 result_tag=tag,
                 threshold=threshold,
@@ -302,32 +327,69 @@ def _typed(doc: dict[str, Any], type_name: str):
     return obj
 
 
+def _require_tenant_key(key: ApiKey | None) -> ApiKey:
+    """Every /v1 route below this point needs a tenant-scoped key."""
+    if key is None:
+        raise ApiError(401, "missing or invalid API key")
+    if key.scope != TENANT_SCOPE:
+        raise ApiError(403, "tenant API key required")
+    return key
+
+
 def _routes(
     app: _App,
     method: str,
     path: str,
     query: dict[str, list[str]],
     body: dict[str, Any] | None,
+    key: ApiKey | None,
     actor: str,
     license_token: str,
 ):
+    # -- open routes: health probe + capability-token proof pages ------
     if method == "GET" and path == "/healthz":
         head = app.engine.audit.head
         return 200, {"ok": True, "audit_head": head.digest if head else None}
+    if method == "GET" and path.startswith("/v1/share/"):
+        return 200, app.public_proof(path.rsplit("/", 1)[-1])
+
+    # -- platform scope: proposal-library administration --------------
+    if method == "POST" and path == "/v1/proposals":
+        if key is None:
+            raise ApiError(401, "missing or invalid API key")
+        if key.scope != PLATFORM_SCOPE:
+            raise ApiError(403, "platform API key required")
+        assert body is not None
+        record = body.get("record", body)
+        at = body.get("at")
+        if not isinstance(record, dict) or not isinstance(at, str) or not at:
+            raise ApiError(
+                400, "expected {\"record\": <FlawedProposal>, \"at\": <iso8601>}"
+            )
+        prop = app.register_proposal(record, at=at, actor=actor)
+        return 201, to_dict(prop)
+
+    # -- tenant scope: every remaining /v1 route ----------------------
+    key = _require_tenant_key(key)
+    tenant = key.tenant_id
     if method == "GET" and path == "/v1/assessments":
         return 200, {
-            "assessments": [to_dict(a) for a in app.engine.assessments.values()]
+            "assessments": [
+                to_dict(a)
+                for a in app.engine.assessments.values()
+                if a.tenant_id == tenant
+            ]
         }
     if method == "GET" and path.startswith("/v1/assessments/"):
         aid = path.rsplit("/", 1)[-1]
         a = app.engine.assessments.get(aid)
-        if a is None:
+        if a is None or a.tenant_id != tenant:
             raise ApiError(404, f"unknown assessment {aid}")
         return 200, to_dict(a)
     if method == "GET" and path.startswith("/v1/reports/"):
         rid = path.rsplit("/", 1)[-1]
         r = app.engine.reports.get(rid)
-        if r is None:
+        if r is None or r.tenant_id != tenant:
             raise ApiError(404, f"unknown report {rid}")
         return 200, to_dict(r)
     if method == "POST" and path.endswith("/share") and path.startswith(
@@ -339,33 +401,21 @@ def _routes(
         if not license_token:
             raise ApiError(400, "missing license token")
         now = str(body.get("now", "")) or datetime.now(UTC).isoformat()
-        return 201, app.share_report(rid, license_token, now)
-    if method == "GET" and path.startswith("/v1/share/"):
-        return 200, app.public_proof(path.rsplit("/", 1)[-1])
+        return 201, app.share_report(rid, license_token, now, tenant)
     if method == "POST" and path == "/v1/outcomes":
         assert body is not None
         token = license_token or str(body.get("license", ""))
         now = str(body.get("now", "")) or datetime.now(UTC).isoformat()
-        return 201, app.record_outcome(body, token, now, actor)
+        return 201, app.record_outcome(body, token, now, actor, tenant)
     if method == "GET" and path == "/v1/calibration":
         now = query.get("now", [""])[0] or datetime.now(UTC).isoformat()
-        return 200, app.calibration(query, license_token, now)
-    if method == "POST" and path == "/v1/proposals":
-        assert body is not None
-        record = body.get("record", body)
-        at = body.get("at")
-        if not isinstance(record, dict) or not isinstance(at, str) or not at:
-            raise ApiError(
-                400, "expected {\"record\": <FlawedProposal>, \"at\": <iso8601>}"
-            )
-        prop = app.register_proposal(record, at=at, actor=actor)
-        return 201, to_dict(prop)
+        return 200, app.calibration(query, license_token, now, tenant)
     if method == "POST" and path == "/v1/assessments":
         assert body is not None
-        return 201, to_dict(app.assign(body, actor))
+        return 201, to_dict(app.assign(body, actor, tenant))
     if method == "POST" and path == "/v1/submissions":
         assert body is not None
-        return 201, to_dict(app.submit_and_score(body, actor))
+        return 201, to_dict(app.submit_and_score(body, actor, tenant))
     raise ApiError(404, f"{method} {path}")
 
 
@@ -382,7 +432,15 @@ def make_handler(app: _App):
             self.wfile.write(data)
 
         def _dispatch(self, method: str) -> None:
-            actor = self.headers.get("X-Actor", "api:anonymous")
+            key = resolve_plaintext(
+                self.headers.get("X-Api-Key", ""), app.store
+            )
+            # audit actor derives from the credential — X-Actor stays
+            # self-asserted context, never identity
+            actor = f"apikey:{key.id}" if key else "api:anonymous"
+            x_actor = self.headers.get("X-Actor", "")
+            if key and x_actor:
+                actor += f"/{x_actor}"
             license_token = self.headers.get("X-License", "")
             path, _, qs = self.path.partition("?")
             query = parse_qs(qs)
@@ -396,7 +454,8 @@ def make_handler(app: _App):
                         raise ApiError(400, "request body must be a JSON object")
                 with app.lock:
                     status, payload = _routes(
-                        app, method, path, query, body, actor, license_token
+                        app, method, path, query, body, key,
+                        actor, license_token,
                     )
             except json.JSONDecodeError as e:
                 status, payload = 400, {"error": f"bad JSON: {e}"}
@@ -432,6 +491,28 @@ def create_server(
     return ThreadingHTTPServer((host, port), make_handler(app))
 
 
+def bootstrap_key(
+    store: Store, spec: str
+) -> tuple[str, ApiKey]:
+    """Seed a dev key into a store. ``spec``: ``tenant:<id>`` or
+    ``platform``. Returns ``(plaintext, ApiKey)`` — dev convenience
+    only; production keys come from ``srv.provision``."""
+    if spec == "platform":
+        tenant, scope = "", PLATFORM_SCOPE
+    elif spec.startswith("tenant:"):
+        tenant, scope = spec.split(":", 1)[1], TENANT_SCOPE
+    else:
+        raise ValueError("bootstrap spec must be 'platform' or 'tenant:<id>'")
+    plaintext, key = mint_api_key(
+        tenant_id=tenant,
+        label=f"dev bootstrap ({spec})",
+        created_at=datetime.now(UTC).isoformat(),
+        scope=scope,
+    )
+    store.put_api_key(key)
+    return plaintext, key
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="redline API (memory store)")
     parser.add_argument("--host", default="127.0.0.1")
@@ -442,8 +523,22 @@ def main() -> None:
         help="signing secret for licenses + share tokens (env: "
         "REDLINE_API_SECRET)",
     )
+    parser.add_argument(
+        "--bootstrap",
+        action="append",
+        default=[],
+        metavar="SPEC",
+        help="seed a dev API key: 'tenant:<id>' or 'platform'"
+        " (repeatable; plaintext printed once)",
+    )
     args = parser.parse_args()
-    httpd = create_server(host=args.host, port=args.port, secret=args.secret)
+    store = MemoryStore()
+    for spec in args.bootstrap:
+        plaintext, key = bootstrap_key(store, spec)
+        print(f"bootstrap {key.scope} key {key.id}: {plaintext}")
+    httpd = create_server(
+        store, host=args.host, port=args.port, secret=args.secret
+    )
     print(f"redline api listening on http://{args.host}:{args.port}")
     httpd.serve_forever()
 

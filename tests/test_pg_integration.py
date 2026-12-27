@@ -42,13 +42,22 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def _req(base: str, method: str, path: str, body=None):
+# demo keys provisioned by db/seed_demo.sql (DEV-only documented keys)
+TENANT_KEY = "rlk_demo_tenant_dev_only"
+PLATFORM_KEY = "rlk_demo_platform_dev_only"
+
+
+def _req(base: str, method: str, path: str, body=None,
+         key: str = TENANT_KEY):
     data = json.dumps(body).encode() if body is not None else None
+    headers = {"Content-Type": "application/json"}
+    if key:
+        headers["X-Api-Key"] = key
     req = urllib.request.Request(
         base + path,
         data=data,
         method=method,
-        headers={"Content-Type": "application/json"},
+        headers=headers,
     )
     try:
         with urllib.request.urlopen(req) as r:
@@ -97,6 +106,7 @@ class TestLivePostgres(unittest.TestCase):
             "POST",
             "/v1/proposals",
             {"record": PROPOSAL_DOC, "at": "2026-12-25T08:00:00Z"},
+            key=PLATFORM_KEY,
         )
         self.assertEqual(status, 201, d)
         status, d = _req(
@@ -158,6 +168,7 @@ class TestLivePostgres(unittest.TestCase):
             "POST",
             "/v1/proposals",
             {"record": PROPOSAL_DOC, "at": "2026-12-25T08:00:00Z"},
+            key=PLATFORM_KEY,
         )
         self.assertEqual(status, 201, d)
         status, err = _req(
@@ -165,16 +176,17 @@ class TestLivePostgres(unittest.TestCase):
             "POST",
             "/v1/assessments",
             {
-                "tenant_id": "ghost-tenant",
-                "candidate_id": "demo-candidate",
+                "tenant_id": "demo-tenant",
+                "candidate_id": "ghost-candidate",
                 "role_id": "demo-role",
                 "proposal_id": PROPOSAL_DOC["id"],
                 "assigned_at": "2026-12-25T10:00:00Z",
                 "due_at": "2026-12-25T18:00:00Z",
             },
         )
-        # DB rejects the ghost tenant FK — must be a JSON error, never
-        # a dropped connection.
+        # DB rejects the ghost candidate FK — must be a JSON error,
+        # never a dropped connection. (A ghost *tenant* now fails
+        # auth at 403 before the DB is ever reached.)
         self.assertEqual(status, 500, err)
         self.assertIn("error", err)
 

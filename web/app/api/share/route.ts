@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 const API = process.env.REDLINE_API_URL ?? "http://localhost:8321";
+const API_KEY = process.env.REDLINE_API_KEY;
 
 /**
  * POST proxy: {report_id} → engine /v1/reports/{id}/share.
@@ -16,6 +17,12 @@ export async function POST(req: Request) {
       { status: 403 },
     );
   }
+  if (!API_KEY) {
+    return NextResponse.json(
+      { error: "no API key configured (set REDLINE_API_KEY)" },
+      { status: 403 },
+    );
+  }
   const body = (await req.json()) as { report_id?: string };
   if (!body.report_id) {
     return NextResponse.json({ error: "missing report_id" }, { status: 400 });
@@ -24,6 +31,7 @@ export async function POST(req: Request) {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
+      "X-Api-Key": API_KEY,
       "X-Actor": req.headers.get("x-actor") ?? "web:employer",
     },
     body: JSON.stringify({ license }),

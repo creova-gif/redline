@@ -35,6 +35,7 @@ from src.schemas import (
     TelemetryEvent,
     TelemetryKind,
 )
+from srv.auth import ApiKey
 from srv.store import Store, StoredState
 
 
@@ -170,7 +171,7 @@ class PostgresStore(Store):
                 (o.assessment_id, tenant_id, o.decision.value, o.at),
             )
 
-    def list_outcomes(self) -> tuple[Outcome, ...]:
+    def list_outcomes(self, tenant_id: str) -> tuple[Outcome, ...]:
         with self._conn.cursor() as cur:
             return tuple(
                 Outcome(
@@ -178,9 +179,57 @@ class PostgresStore(Store):
                 )
                 for r in cur.execute(
                     "SELECT assessment_id, decision, at"
-                    " FROM outcomes ORDER BY assessment_id"
+                    " FROM outcomes WHERE tenant_id = %s"
+                    " ORDER BY assessment_id",
+                    (tenant_id,),
                 ).fetchall()
             )
+
+    def put_api_key(self, key: ApiKey) -> None:
+        with self._conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO api_keys"
+                " (id, tenant_id, scope, key_hash, label, created_at, revoked_at)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s)"
+                " ON CONFLICT (id) DO NOTHING",
+                (
+                    key.id,
+                    key.tenant_id or None,
+                    key.scope,
+                    key.key_hash,
+                    key.label,
+                    key.created_at,
+                    key.revoked_at,
+                ),
+            )
+
+    def resolve_api_key(self, key_hash: str) -> ApiKey | None:
+        with self._conn.cursor() as cur:
+            row = cur.execute(
+                "SELECT id, tenant_id, scope, key_hash, label,"
+                " created_at, revoked_at"
+                " FROM api_keys WHERE key_hash = %s",
+                (key_hash,),
+            ).fetchone()
+        if row is None:
+            return None
+        return ApiKey(
+            id=row[0],
+            tenant_id=row[1] or "",
+            scope=row[2],
+            key_hash=row[3],
+            label=row[4],
+            created_at=row[5],
+            revoked_at=row[6],
+        )
+
+    def revoke_api_key(self, key_id: str, at: str) -> bool:
+        with self._conn.cursor() as cur:
+            return bool(cur.execute(
+                "UPDATE api_keys SET revoked_at = %s"
+                " WHERE id = %s AND revoked_at IS NULL",
+                (at, key_id),
+            ).rowcount)
 
     def apply_schema(self, ddl: str) -> None:
         """Apply DDL text (e.g. contents of db/schema.sql)."""

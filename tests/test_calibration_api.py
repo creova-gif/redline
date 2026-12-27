@@ -14,7 +14,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 from ee.license import Tier, issue_license
-from srv.api import create_server
+from srv.api import bootstrap_key, create_server
 from srv.store import MemoryStore
 
 WEB = Path(__file__).resolve().parent.parent / "web"
@@ -25,6 +25,8 @@ SUBMISSION_DOC = json.loads(
 
 SECRET = "unit-test-calibration-secret"
 NOW = "2026-12-25T10:00:00Z"
+TENANT_KEY = ""
+PLATFORM_KEY = ""
 
 
 def _license(tier: Tier = Tier.ENTERPRISE, **kw) -> str:
@@ -40,11 +42,15 @@ def _license(tier: Tier = Tier.ENTERPRISE, **kw) -> str:
 def _req(
     base: str, method: str, path: str, body=None,
     actor="test", license: str = "",
+    key: str | None = None,  # None -> TENANT_KEY; "" -> none
 ):
     data = json.dumps(body).encode() if body is not None else None
     headers = {"Content-Type": "application/json", "X-Actor": actor}
     if license:
         headers["X-License"] = license
+    k = TENANT_KEY if key is None else key
+    if k:
+        headers["X-Api-Key"] = k
     req = urllib.request.Request(base + path, data=data, method=method,
                                  headers=headers)
     try:
@@ -63,7 +69,10 @@ class CalibrationApiTestCase(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        global TENANT_KEY, PLATFORM_KEY
         cls.store = MemoryStore()
+        TENANT_KEY, _ = bootstrap_key(cls.store, "tenant:demo-tenant")
+        PLATFORM_KEY, _ = bootstrap_key(cls.store, "platform")
         cls.httpd = create_server(cls.store, port=0, secret=SECRET)
         cls.base = f"http://127.0.0.1:{cls.httpd.server_address[1]}"
         cls.thread = threading.Thread(target=cls.httpd.serve_forever)
@@ -82,6 +91,7 @@ class CalibrationApiTestCase(unittest.TestCase):
             "POST",
             "/v1/proposals",
             {"record": PROPOSAL_DOC, "at": "2026-12-25T08:00:00Z"},
+            key=PLATFORM_KEY,
         )
         type(self).n += 1
         s, a = _req(
@@ -152,7 +162,7 @@ class CalibrationApiTestCase(unittest.TestCase):
         # persisted latest-wins per assessment
         self.assertEqual(len(self.store.outcomes), n_outcomes + 1)
         self.assertEqual(
-            self.store.outcomes[aid].decision.value, "hired"
+            self.store.outcomes[aid][0].decision.value, "hired"
         )
         # chain-attested attempt
         self.assertEqual(len(self.store.audit_events), before + 1)
@@ -166,7 +176,7 @@ class CalibrationApiTestCase(unittest.TestCase):
         self.assertEqual(status, 201)
         self.assertEqual(len(self.store.outcomes), n_outcomes + 1)
         self.assertEqual(
-            self.store.outcomes[aid].decision.value, "rejected"
+            self.store.outcomes[aid][0].decision.value, "rejected"
         )
 
     def test_calibration_requires_tag(self):
