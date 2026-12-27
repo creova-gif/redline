@@ -142,6 +142,45 @@ class AuthApiTestCase(unittest.TestCase):
         )
         self.assertEqual(status, 401)
 
+    def test_proposal_library_reads_any_scope(self):
+        """GET /v1/proposals is the shared library: tenants read it to
+        pick proposals for assignment, platform administers it."""
+        self._scored_report()  # seeds a proposal under platform key
+        for key in (self.tenant_key, self.platform_key):
+            with self.subTest(key=key):
+                status, doc = _req(
+                    self.base, "GET", "/v1/proposals", key=key
+                )
+                self.assertEqual(status, 200, doc)
+                ids = [p["id"] for p in doc["proposals"]]
+                self.assertIn(PROPOSAL_DOC["id"], ids)
+                # employers are the flaw audience — the library is
+                # not redacted for them
+                prop = next(
+                    p for p in doc["proposals"]
+                    if p["id"] == PROPOSAL_DOC["id"]
+                )
+                self.assertIn("flaws", prop)
+        status, single = _req(
+            self.base, "GET",
+            f"/v1/proposals/{PROPOSAL_DOC['id']}",
+            key=self.tenant_key,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(single["id"], PROPOSAL_DOC["id"])
+
+    def test_proposal_reads_require_a_key(self):
+        status, _ = _req(self.base, "GET", "/v1/proposals")
+        self.assertEqual(status, 401)
+
+    def test_unknown_proposal_404(self):
+        self._scored_report()
+        status, _ = _req(
+            self.base, "GET", "/v1/proposals/prop_nope",
+            key=self.tenant_key,
+        )
+        self.assertEqual(status, 404)
+
     # -- tenant scoping --------------------------------------------------
 
     def test_assessment_list_is_tenant_scoped(self):
@@ -156,6 +195,22 @@ class AuthApiTestCase(unittest.TestCase):
         )
         self.assertEqual(s, 200)
         self.assertNotIn(aid, [a["id"] for a in doc["assessments"]])
+
+    def test_report_list_is_tenant_scoped(self):
+        aid, rid = self._scored_report()
+        status, doc = _req(
+            self.base, "GET", "/v1/reports", key=self.tenant_key
+        )
+        self.assertEqual(status, 200)
+        self.assertIn(rid, [r["id"] for r in doc["reports"]])
+        self.assertTrue(
+            all(r["tenant_id"] == "demo-tenant" for r in doc["reports"])
+        )
+        s, other = _req(
+            self.base, "GET", "/v1/reports", key=self.other_key
+        )
+        self.assertEqual(s, 200)
+        self.assertNotIn(rid, [r["id"] for r in other["reports"]])
 
     def test_cross_tenant_reads_404_not_403(self):
         # 404, not 403: don't leak that the resource exists at all

@@ -123,3 +123,34 @@ export interface SubmissionAccepted {
   attestation: { action: string; seq: number; digest: string };
   report_id: string;
 }
+
+/** Employer-side views (pipeline page). Mirror src/schemas.py. */
+export type RubricDimension = "questioned" | "fixed" | "directed_ai";
+
+export interface Assessment {
+  id: string;
+  tenant_id: string;
+  candidate_id: string;
+  role_id: string;
+  proposal_id: string;
+  status: AssessmentStatus;
+  assigned_at: string;
+  due_at: string;
+}
+
+export interface RubricScore {
+  dimension: RubricDimension;
+  score: number;
+  max_score: number;
+  evidence: string[];
+}
+
+export interface ScoreReport {
+  id: string;
+  tenant_id: string;
+  assessment_id: string;
+  rubric_version: string;
+  scores: RubricScore[];
+  result_tag: ResultTag;
+  created_at: string;
+}

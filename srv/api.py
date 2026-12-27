@@ -100,10 +100,14 @@ class _App:
     def assign(
         self, body: dict[str, Any], actor: str, auth_tenant: str
     ):
-        for k in ("tenant_id", "candidate_id", "role_id",
+        for k in ("candidate_id", "role_id",
                   "proposal_id", "assigned_at", "due_at"):
             if k not in body:
                 raise ApiError(400, f"missing field {k}")
+        # tenant_id may be omitted — the key pins it; a supplied
+        # mismatch still 403s (same posture as candidate_submit)
+        if not body.get("tenant_id"):
+            body = {**body, "tenant_id": auth_tenant}
         if str(body["tenant_id"]) != auth_tenant:
             raise ApiError(403, "tenant_id does not match API key")
         since = len(self.engine.audit)
@@ -527,6 +531,25 @@ def _routes(
             assert body is not None
             return 201, app.candidate_submit(token, body)
 
+    # -- shared proposal library: read by any valid key ---------------
+    # tenants browse it to assign; platform administers it. Flaws are
+    # included — the employer is the assessment's audience, never the
+    # candidate (candidate docs are redacted upstream).
+    if method == "GET" and path.startswith("/v1/proposals"):
+        if key is None:
+            raise ApiError(401, "missing or invalid API key")
+        if path == "/v1/proposals":
+            return 200, {
+                "proposals": [
+                    to_dict(p) for p in app.engine.proposals.values()
+                ]
+            }
+        pid = path.rsplit("/", 1)[-1]
+        p = app.engine.proposals.get(pid)
+        if p is None:
+            raise ApiError(404, f"unknown proposal {pid}")
+        return 200, to_dict(p)
+
     # -- platform scope: proposal-library administration --------------
     if method == "POST" and path == "/v1/proposals":
         if key is None:
@@ -574,6 +597,14 @@ def _routes(
         if a is None or a.tenant_id != tenant:
             raise ApiError(404, f"unknown assessment {aid}")
         return 200, to_dict(a)
+    if method == "GET" and path == "/v1/reports":
+        return 200, {
+            "reports": [
+                to_dict(r)
+                for r in app.engine.reports.values()
+                if r.tenant_id == tenant
+            ]
+        }
     if method == "GET" and path.startswith("/v1/reports/"):
         rid = path.rsplit("/", 1)[-1]
         r = app.engine.reports.get(rid)

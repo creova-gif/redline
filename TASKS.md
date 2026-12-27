@@ -19,4 +19,5 @@
   - [x] Candidate invite page: `/a/[token]` — server-fetched redacted doc, lean `InviteEditor` (comment/replace/delete + hashed AI telemetry via shared `OpsAccumulator`), submit through the token (server injects redacted `tenant_id`), sealed confirmation with chain attestation
   - [x] Partner-verifiable audit: `GET /v1/audit` — tenant-scoped event slice with recomputable digests + global head for external notarization
   - [x] Invite `due_at` enforcement: candidate submit past deadline → 409 (wall-clock at ingest; tenant path stays employer discretion)
+  - [x] Employer pipeline `/pipeline`: assign → mint invite → read report → mint proof, all via server-side proxies; `GET /v1/proposals` shared-library reads + `GET /v1/reports` tenant-scoped list; assign injects key tenant when omitted
   - [ ] Design-partner pilot & held-out real eval (gate for M3 promotion)

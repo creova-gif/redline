@@ -22,3 +22,30 @@ export async function GET() {
   const payload = await res.json();
   return NextResponse.json(payload, { status: res.status });
 }
+
+/**
+ * POST proxy: assign a new assessment → engine /v1/assessments.
+ * Body is the assignment doc (candidate_id, role_id, proposal_id,
+ * assigned_at, due_at); tenant_id is injected server-side from the
+ * deployment's key — the browser can't assert a tenant.
+ */
+export async function POST(req: Request) {
+  if (!API_KEY) {
+    return NextResponse.json(
+      { error: "no API key configured (set REDLINE_API_KEY)" },
+      { status: 403 },
+    );
+  }
+  const body = await req.text();
+  const res = await fetch(`${API}/v1/assessments`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Api-Key": API_KEY,
+      "X-Actor": req.headers.get("x-actor") ?? "web:employer",
+    },
+    body, // tenant_id omitted: the engine injects the key's tenant
+  });
+  const payload = await res.json();
+  return NextResponse.json(payload, { status: res.status });
+}

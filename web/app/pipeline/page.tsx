@@ -1,0 +1,235 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import type {
+  Assessment,
+  FlawedProposal,
+  ScoreReport,
+} from "@/lib/schema";
+
+/**
+ * Employer pipeline — the other half of the loop (ADR-011/012).
+ * List assessments, assign new work, mint candidate invite links,
+ * read score reports, mint proof-of-work share links. Every call
+ * rides server-side proxies; the browser holds no credential.
+ */
+export default function Pipeline() {
+  const [assessments, setAssessments] = useState<Assessment[]>([]);
+  const [reports, setReports] = useState<ScoreReport[]>([]);
+  const [proposals, setProposals] = useState<FlawedProposal[]>([]);
+  const [err, setErr] = useState("");
+  const [invites, setInvites] = useState<Record<string, string>>({});
+  const [proofs, setProofs] = useState<Record<string, string>>({});
+  const [openReport, setOpenReport] = useState<string | null>(null);
+  const [form, setForm] = useState({
+    candidate_id: "",
+    role_id: "",
+    proposal_id: "",
+    due_at: "",
+  });
+  const [busy, setBusy] = useState(false);
+
+  const refresh = useCallback(async () => {
+    const [a, r, p] = await Promise.all([
+      fetch("/api/assessments").then((x) => x.json()),
+      fetch("/api/reports").then((x) => x.json()),
+      fetch("/api/proposals").then((x) => x.json()),
+    ]);
+    if (a.error) setErr(a.error);
+    else setAssessments(a.assessments ?? []);
+    if (r.reports) setReports(r.reports);
+    if (p.proposals) setProposals(p.proposals);
+  }, []);
+
+  useEffect(() => {
+    refresh().catch(() => setErr("engine unreachable"));
+  }, [refresh]);
+
+  const reportFor = (aid: string) =>
+    reports.find((r) => r.assessment_id === aid);
+  const titleFor = (pid: string) =>
+    proposals.find((p) => p.id === pid)?.title ?? pid;
+
+  const mintInvite = async (aid: string) => {
+    setErr("");
+    const res = await fetch(`/api/assessments/${aid}/invite`, {
+      method: "POST",
+    });
+    const doc = await res.json();
+    if (!res.ok) {
+      setErr(doc.error ?? `invite error ${res.status}`);
+      return;
+    }
+    setInvites((m) => ({ ...m, [aid]: doc.path }));
+  };
+
+  const mintProof = async (rid: string, aid: string) => {
+    setErr("");
+    const res = await fetch("/api/share", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ report_id: rid }),
+    });
+    const doc = await res.json();
+    if (!res.ok) {
+      setErr(doc.error ?? `share error ${res.status}`);
+      return;
+    }
+    setProofs((m) => ({ ...m, [aid]: doc.path }));
+  };
+
+  const assign = async () => {
+    setBusy(true);
+    setErr("");
+    try {
+      const res = await fetch("/api/assessments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...form,
+          assigned_at: new Date().toISOString(),
+        }),
+      });
+      const doc = await res.json();
+      if (!res.ok) {
+        setErr(doc.error ?? `assign error ${res.status}`);
+        return;
+      }
+      setForm({ candidate_id: "", role_id: "", proposal_id: "", due_at: "" });
+      await refresh();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <main>
+      <h1>REDLINE — Pipeline</h1>
+      <p className="meta">
+        Assign flawed proposals, send candidate links, read the marks.
+      </p>
+      {err && <p className="flaw-hint">error: {err}</p>}
+
+      <section className="ops">
+        <h2>assign</h2>
+        <div className="toolbar">
+          <input
+            placeholder="candidate id"
+            value={form.candidate_id}
+            onChange={(e) =>
+              setForm((f) => ({ ...f, candidate_id: e.target.value }))
+            }
+          />
+          <input
+            placeholder="role id"
+            value={form.role_id}
+            onChange={(e) =>
+              setForm((f) => ({ ...f, role_id: e.target.value }))
+            }
+          />
+          <select
+            value={form.proposal_id}
+            onChange={(e) =>
+              setForm((f) => ({ ...f, proposal_id: e.target.value }))
+            }
+          >
+            <option value="">pick a flawed proposal…</option>
+            {proposals.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.title} ({p.domain} · v{p.version} · {p.flaws.length}{" "}
+                flaws)
+              </option>
+            ))}
+          </select>
+          <input
+            placeholder="due (ISO-8601)"
+            value={form.due_at}
+            onChange={(e) =>
+              setForm((f) => ({ ...f, due_at: e.target.value }))
+            }
+          />
+          <button
+            className="primary"
+            onClick={assign}
+            disabled={
+              busy ||
+              !form.candidate_id ||
+              !form.role_id ||
+              !form.proposal_id ||
+              !form.due_at
+            }
+          >
+            Assign
+          </button>
+        </div>
+      </section>
+
+      <section className="ops">
+        <h2>assessments — {assessments.length}</h2>
+        {assessments.map((a) => {
+          const rep = reportFor(a.id);
+          return (
+            <div className="op" key={a.id}>
+              <span className="tag">{a.status}</span> {a.candidate_id} ·{" "}
+              {a.role_id} · {titleFor(a.proposal_id)} · due {a.due_at}
+              {rep && (
+                <>
+                  {" "}
+                  ·{" "}
+                  {rep.scores
+                    .map(
+                      (s) => `${s.dimension} ${s.score.toFixed(2)}`,
+                    )
+                    .join(" / ")}{" "}
+                  ({rep.result_tag})
+                </>
+              )}
+              <div className="toolbar" style={{ marginTop: "0.4rem" }}>
+                {a.status === "assigned" && (
+                  <button onClick={() => mintInvite(a.id)}>
+                    Mint invite link
+                  </button>
+                )}
+                {rep && (
+                  <>
+                    <button
+                      onClick={() =>
+                        setOpenReport(
+                          openReport === a.id ? null : a.id,
+                        )
+                      }
+                    >
+                      {openReport === a.id ? "Hide" : "Report"}
+                    </button>
+                    <button onClick={() => mintProof(rep.id, a.id)}>
+                      Proof-of-work link
+                    </button>
+                  </>
+                )}
+              </div>
+              {invites[a.id] && (
+                <p className="flaw-hint">
+                  candidate link:{" "}
+                  <a href={invites[a.id]}>{invites[a.id]}</a> (shown
+                  once)
+                </p>
+              )}
+              {proofs[a.id] && (
+                <p className="flaw-hint">
+                  public proof:{" "}
+                  <a href={proofs[a.id]}>{proofs[a.id]}</a>
+                </p>
+              )}
+              {openReport === a.id && rep && (
+                <pre className="out">{JSON.stringify(rep, null, 2)}</pre>
+              )}
+            </div>
+          );
+        })}
+        {assessments.length === 0 && (
+          <p className="flaw-hint">no assessments yet — assign one above</p>
+        )}
+      </section>
+    </main>
+  );
+}
