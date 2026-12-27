@@ -36,6 +36,11 @@ from srv.auth import (
     mint_api_key,
     resolve_plaintext,
 )
+from srv.candidate import (
+    invite_doc,
+    mint_candidate_token,
+    resolve_candidate_token,
+)
 from srv.share import (
     ShareError,
     mint_share_token,
@@ -266,6 +271,119 @@ class _App:
             "at": at,
         }
 
+    def mint_invite(
+        self, assessment_id: str, now: str, actor: str, auth_tenant: str
+    ) -> dict[str, Any]:
+        a = self.engine.assessments.get(assessment_id)
+        if a is None or a.tenant_id != auth_tenant:
+            raise ApiError(404, f"unknown assessment {assessment_id}")
+        plaintext, tok = mint_candidate_token(
+            assessment_id, label="", created_at=now
+        )
+        # audit-first ordering (ADR-007): the mint is chained before
+        # the credential write so a failed write can't gap the chain
+        since = len(self.engine.audit)
+        self.engine.audit.append(
+            at=now,
+            actor=actor,
+            action="invite.minted",
+            entity_type="CandidateToken",
+            entity_id=tok.id,
+            tenant_id=auth_tenant,
+            payload={"assessment_id": assessment_id},
+        )
+        self.store.append_audit(_new_events(self.engine, since))
+        self.store.put_candidate_token(tok)
+        return {
+            "type": "CandidateInvite",
+            "token_id": tok.id,
+            "token": plaintext,
+            "path": f"/a/{plaintext}",
+            "assessment_id": assessment_id,
+        }
+
+    def revoke_invite(
+        self,
+        assessment_id: str,
+        token_id: str,
+        now: str,
+        actor: str,
+        auth_tenant: str,
+    ) -> dict[str, Any]:
+        a = self.engine.assessments.get(assessment_id)
+        if a is None or a.tenant_id != auth_tenant:
+            raise ApiError(404, f"unknown assessment {assessment_id}")
+        if not self.store.revoke_candidate_token(
+            token_id, assessment_id, now
+        ):
+            raise ApiError(404, f"unknown invite {token_id}")
+        since = len(self.engine.audit)
+        self.engine.audit.append(
+            at=now,
+            actor=actor,
+            action="invite.revoked",
+            entity_type="CandidateToken",
+            entity_id=token_id,
+            tenant_id=auth_tenant,
+            payload={"assessment_id": assessment_id},
+        )
+        self.store.append_audit(_new_events(self.engine, since))
+        return {"type": "CandidateInvite", "token_id": token_id,
+                "revoked": True}
+
+    def candidate_invite(self, plaintext: str) -> dict[str, Any]:
+        tok = resolve_candidate_token(plaintext, self.store)
+        if tok is None:
+            raise ApiError(404, "unknown or expired invite")
+        a = self.engine.assessments.get(tok.assessment_id)
+        if a is None:
+            raise ApiError(404, "unknown or expired invite")
+        proposal = self.engine.proposals.get(a.proposal_id)
+        if proposal is None:
+            raise ApiError(404, "unknown or expired invite")
+        return invite_doc(a, proposal)
+
+    def candidate_submit(
+        self, plaintext: str, doc: dict[str, Any]
+    ) -> dict[str, Any]:
+        tok = resolve_candidate_token(plaintext, self.store)
+        if tok is None:
+            raise ApiError(403, "unknown or revoked invite")
+        a = self.engine.assessments.get(tok.assessment_id)
+        if a is None:
+            raise ApiError(404, "unknown or expired invite")
+        sub_in = _typed(doc, "Submission")
+        assert isinstance(sub_in, Submission)
+        if sub_in.assessment_id != tok.assessment_id:
+            raise ApiError(
+                403, "invite token is bound to a different assessment"
+            )
+        if sub_in.tenant_id != a.tenant_id:
+            raise ApiError(403, "tenant_id does not match invite")
+        report = self.submit_and_score(
+            doc, actor=f"candidate:{tok.id}", auth_tenant=a.tenant_id
+        )
+        sub_id = next(
+            s.id
+            for s in self.engine.submissions.values()
+            if s.assessment_id == tok.assessment_id
+        )
+        head = self.engine.audit.head
+        assert head is not None  # submit+score just chained two events
+        # candidates get acceptance + chain attestation — never the
+        # score report itself (that is the employer's artifact)
+        return {
+            "type": "SubmissionAccepted",
+            "submission_id": sub_id,
+            "assessment_id": tok.assessment_id,
+            "attestation": {
+                "action": head.action,
+                "seq": head.seq,
+                "digest": head.digest,
+            },
+            "report_id": report.id,
+        }
+
     def calibration(
         self,
         params: dict[str, list[str]],
@@ -346,12 +464,22 @@ def _routes(
     actor: str,
     license_token: str,
 ):
-    # -- open routes: health probe + capability-token proof pages ------
+    # -- open routes: health probe, capability tokens, invites --------
     if method == "GET" and path == "/healthz":
         head = app.engine.audit.head
         return 200, {"ok": True, "audit_head": head.digest if head else None}
     if method == "GET" and path.startswith("/v1/share/"):
         return 200, app.public_proof(path.rsplit("/", 1)[-1])
+    # candidate invite flow: the rlc_ token is the whole credential —
+    # it pins one assessment and needs no API key (ADR-012)
+    if path.startswith("/v1/invite/"):
+        parts = path.split("/")  # "", v1, invite, token[, submit]
+        token = parts[3]
+        if method == "GET" and len(parts) == 4:
+            return 200, app.candidate_invite(token)
+        if method == "POST" and len(parts) == 5 and parts[4] == "submit":
+            assert body is not None
+            return 201, app.candidate_submit(token, body)
 
     # -- platform scope: proposal-library administration --------------
     if method == "POST" and path == "/v1/proposals":
@@ -372,6 +500,20 @@ def _routes(
     # -- tenant scope: every remaining /v1 route ----------------------
     key = _require_tenant_key(key)
     tenant = key.tenant_id
+    if method == "POST" and path.endswith("/invite") and path.startswith(
+        "/v1/assessments/"
+    ):
+        assert body is not None
+        aid = path.split("/")[3]
+        now = str(body.get("now", "")) or datetime.now(UTC).isoformat()
+        return 201, app.mint_invite(aid, now, actor, tenant)
+    if method == "DELETE" and path.startswith("/v1/assessments/"):
+        parts = path.split("/")  # "", v1, assessments, aid, invite, tid
+        if len(parts) == 6 and parts[4] == "invite":
+            now = query.get("now", [""])[0] or datetime.now(UTC).isoformat()
+            return 200, app.revoke_invite(
+                parts[3], parts[5], now, actor, tenant
+            )
     if method == "GET" and path == "/v1/assessments":
         return 200, {
             "assessments": [
@@ -474,6 +616,9 @@ def make_handler(app: _App):
 
         def do_POST(self) -> None:
             self._dispatch("POST")
+
+        def do_DELETE(self) -> None:
+            self._dispatch("DELETE")
 
         def log_message(self, fmt: str, *args: Any) -> None:
             pass

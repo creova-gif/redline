@@ -20,6 +20,7 @@ from ee.calibration import Outcome
 from src.audit import AuditEvent
 from src.schemas import Assessment, FlawedProposal, ScoreReport, Submission
 from srv.auth import ApiKey
+from srv.candidate import CandidateToken
 
 
 class StoredState(NamedTuple):
@@ -59,6 +60,22 @@ class Store(Protocol):
         """Mark a key revoked. Returns False if no active key matched."""
         ...
 
+    def put_candidate_token(self, token: CandidateToken) -> None: ...
+
+    def resolve_candidate_token(
+        self, token_hash: str
+    ) -> CandidateToken | None:
+        """Look up an invite by its hash; unknown -> None."""
+        ...
+
+    def revoke_candidate_token(
+        self, token_id: str, assessment_id: str, at: str
+    ) -> bool:
+        """Mark an invite revoked — scoped to its assessment so a
+        token id can't be revoked under a different parent. Returns
+        False if no active token matched."""
+        ...
+
     def load_state(self) -> StoredState:
         """Full read for engine rehydration on boot."""
         ...
@@ -78,6 +95,8 @@ class MemoryStore:
         self.outcomes: dict[str, tuple[Outcome, str]] = {}
         # keyed by key_hash — plaintext is never held
         self.api_keys: dict[str, ApiKey] = {}
+        # keyed by token_hash — candidate invite credentials
+        self.candidate_tokens: dict[str, CandidateToken] = {}
 
     def put_proposal(self, proposal: FlawedProposal) -> None:
         self.proposals[proposal.id] = proposal
@@ -112,6 +131,27 @@ class MemoryStore:
         for h, k in self.api_keys.items():
             if k.id == key_id and k.revoked_at is None:
                 self.api_keys[h] = replace(k, revoked_at=at)
+                return True
+        return False
+
+    def put_candidate_token(self, token: CandidateToken) -> None:
+        self.candidate_tokens[token.token_hash] = token
+
+    def resolve_candidate_token(
+        self, token_hash: str
+    ) -> CandidateToken | None:
+        return self.candidate_tokens.get(token_hash)
+
+    def revoke_candidate_token(
+        self, token_id: str, assessment_id: str, at: str
+    ) -> bool:
+        for h, t in self.candidate_tokens.items():
+            if (
+                t.id == token_id
+                and t.assessment_id == assessment_id
+                and t.revoked_at is None
+            ):
+                self.candidate_tokens[h] = replace(t, revoked_at=at)
                 return True
         return False
 

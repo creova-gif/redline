@@ -15,4 +15,5 @@
   - [x] Restart durability: `Store.load_state` read path + `Engine.hydrate` (integrity + chain verification on boot), `ordinal` on `planted_flaws`/`rubric_scores`, live-PG restart test proves lifecycle continues post-restart
   - [x] Outcome-calibration pipeline (moat #2): `outcomes` table + `POST /v1/outcomes` (license-gated, chain-attested, latest-wins upsert) + `GET /v1/calibration?tag=` (enterprise `Feature.ATS_CALIBRATION`, required result_tag) — `ee/calibration.py` now reachable end-to-end
   - [x] Tenant API keys & provisioning: `api_keys` (hash-only) + tenant/platform scopes enforced on all `/v1` routes, `srv/provision.py` mint/revoke CLI, `--bootstrap` dev seeding, web proxies inject `REDLINE_API_KEY` — caller-supplied `tenant_id` no longer trusted
+  - [x] Candidate invite tokens: `candidate_tokens` + `POST /v1/assessments/{id}/invite` mint + scoped revoke, open `GET /v1/invite/{token}` redacted doc + `POST /v1/invite/{token}/submit` token-pinned scoring — candidates no longer ride the tenant key
   - [ ] Design-partner pilot & held-out real eval (gate for M3 promotion)

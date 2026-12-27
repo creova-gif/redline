@@ -7,6 +7,7 @@ import ee.calibration as calibration_mod
 import src.audit as audit_mod
 import src.schemas as schema_mod
 import srv.auth as auth_mod
+import srv.candidate as candidate_mod
 from src.schemas import field_names
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -35,6 +36,8 @@ TABLE_MAP: dict[str, tuple[str, set[str], dict[str, str]]] = {
     "Outcome": ("outcomes", {"tenant_id"}, {}),
     # service-layer record: credentials, tenant_id NULL for platform
     "ApiKey": ("api_keys", set(), {}),
+    # service-layer record: one invite credential per assessment
+    "CandidateToken": ("candidate_tokens", set(), {}),
 }
 
 # fields serialized into child tables / split into column pairs
@@ -83,6 +86,7 @@ class TestSchemaParity(unittest.TestCase):
         types["AuditEvent"] = audit_mod.AuditEvent
         types["Outcome"] = calibration_mod.Outcome
         types["ApiKey"] = auth_mod.ApiKey
+        types["CandidateToken"] = candidate_mod.CandidateToken
         for rec_name, (table, extras, renames) in TABLE_MAP.items():
             cols = self.tables[table]
             expected_cols = set(extras)

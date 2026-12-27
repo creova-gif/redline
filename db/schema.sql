@@ -151,6 +151,19 @@ CREATE TABLE IF NOT EXISTS api_keys (
 );
 CREATE INDEX IF NOT EXISTS api_keys_tenant_idx ON api_keys (tenant_id);
 
+-- Candidate invite tokens (srv/candidate): one rlc_ credential per
+-- assessment; SHA-256 hash only. Revocable per-invite.
+CREATE TABLE IF NOT EXISTS candidate_tokens (
+    id            text PRIMARY KEY,
+    assessment_id text NOT NULL REFERENCES assessments(id) ON DELETE CASCADE,
+    token_hash    text NOT NULL UNIQUE,
+    label         text NOT NULL DEFAULT '',
+    created_at    text NOT NULL,
+    revoked_at    text
+);
+CREATE INDEX IF NOT EXISTS candidate_tokens_assessment_idx
+    ON candidate_tokens (assessment_id);
+
 -- Hash-chained audit trail (ADR-003): seq + digest links.
 CREATE TABLE IF NOT EXISTS audit_events (
     seq          bigint PRIMARY KEY,

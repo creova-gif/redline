@@ -36,6 +36,7 @@ from src.schemas import (
     TelemetryKind,
 )
 from srv.auth import ApiKey
+from srv.candidate import CandidateToken
 from srv.store import Store, StoredState
 
 
@@ -229,6 +230,56 @@ class PostgresStore(Store):
                 "UPDATE api_keys SET revoked_at = %s"
                 " WHERE id = %s AND revoked_at IS NULL",
                 (at, key_id),
+            ).rowcount)
+
+    def put_candidate_token(self, token: CandidateToken) -> None:
+        with self._conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO candidate_tokens"
+                " (id, assessment_id, token_hash, label, created_at,"
+                " revoked_at)"
+                " VALUES (%s, %s, %s, %s, %s, %s)"
+                " ON CONFLICT (id) DO NOTHING",
+                (
+                    token.id,
+                    token.assessment_id,
+                    token.token_hash,
+                    token.label,
+                    token.created_at,
+                    token.revoked_at,
+                ),
+            )
+
+    def resolve_candidate_token(
+        self, token_hash: str
+    ) -> CandidateToken | None:
+        with self._conn.cursor() as cur:
+            row = cur.execute(
+                "SELECT id, assessment_id, token_hash, label,"
+                " created_at, revoked_at"
+                " FROM candidate_tokens WHERE token_hash = %s",
+                (token_hash,),
+            ).fetchone()
+        if row is None:
+            return None
+        return CandidateToken(
+            id=row[0],
+            assessment_id=row[1],
+            token_hash=row[2],
+            label=row[3],
+            created_at=row[4],
+            revoked_at=row[5],
+        )
+
+    def revoke_candidate_token(
+        self, token_id: str, assessment_id: str, at: str
+    ) -> bool:
+        with self._conn.cursor() as cur:
+            return bool(cur.execute(
+                "UPDATE candidate_tokens SET revoked_at = %s"
+                " WHERE id = %s AND assessment_id = %s"
+                " AND revoked_at IS NULL",
+                (at, token_id, assessment_id),
             ).rowcount)
 
     def apply_schema(self, ddl: str) -> None:
