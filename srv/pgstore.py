@@ -13,6 +13,7 @@ from typing import Any
 import psycopg
 from psycopg.types.json import Jsonb
 
+from ee.calibration import Decision, Outcome
 from src.audit import AuditEvent
 from src.schemas import (
     Assessment,
@@ -157,6 +158,28 @@ class PostgresStore(Store):
                      e.prev_digest, e.digest)
                     for e in events
                 ],
+            )
+
+    def put_outcome(self, o: Outcome, tenant_id: str) -> None:
+        with self._conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO outcomes (assessment_id, tenant_id, decision, at)"
+                " VALUES (%s, %s, %s, %s)"
+                " ON CONFLICT (assessment_id) DO UPDATE SET"
+                " decision = EXCLUDED.decision, at = EXCLUDED.at",
+                (o.assessment_id, tenant_id, o.decision.value, o.at),
+            )
+
+    def list_outcomes(self) -> tuple[Outcome, ...]:
+        with self._conn.cursor() as cur:
+            return tuple(
+                Outcome(
+                    assessment_id=r[0], decision=Decision(r[1]), at=r[2]
+                )
+                for r in cur.execute(
+                    "SELECT assessment_id, decision, at"
+                    " FROM outcomes ORDER BY assessment_id"
+                ).fetchall()
             )
 
     def apply_schema(self, ddl: str) -> None:

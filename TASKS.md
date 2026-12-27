@@ -13,4 +13,5 @@
   - [x] Live-Postgres integration test (`compose.yaml` + `REDLINE_TEST_DSN` gate, CI postgres:16 service) — caught cursor-API, timestamp-round-trip, and audit-gap issues
   - [x] Public proof-of-work pages (wedge #35): `srv/share.py` HMAC share tokens, `POST /v1/reports/{id}/share` license-gated mint + `GET /v1/share/{token}` public redacted doc w/ audit attestation, `srv/mint_license.py`, `/proof/[token]` page + `/api/share` proxy
   - [x] Restart durability: `Store.load_state` read path + `Engine.hydrate` (integrity + chain verification on boot), `ordinal` on `planted_flaws`/`rubric_scores`, live-PG restart test proves lifecycle continues post-restart
+  - [x] Outcome-calibration pipeline (moat #2): `outcomes` table + `POST /v1/outcomes` (license-gated, chain-attested, latest-wins upsert) + `GET /v1/calibration?tag=` (enterprise `Feature.ATS_CALIBRATION`, required result_tag) — `ee/calibration.py` now reachable end-to-end
   - [ ] Design-partner pilot & held-out real eval (gate for M3 promotion)

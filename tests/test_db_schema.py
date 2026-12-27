@@ -3,6 +3,7 @@ import re
 import unittest
 from pathlib import Path
 
+import ee.calibration as calibration_mod
 import src.audit as audit_mod
 import src.schemas as schema_mod
 from src.schemas import field_names
@@ -29,6 +30,8 @@ TABLE_MAP: dict[str, tuple[str, set[str], dict[str, str]]] = {
     "ScoreReport": ("score_reports", set(), {}),
     "RubricScore": ("rubric_scores", {"report_id", "ordinal"}, {}),
     "AuditEvent": ("audit_events", set(), {}),
+    # ee-layer record: tenant_id derived from the assessment at write
+    "Outcome": ("outcomes", {"tenant_id"}, {}),
 }
 
 # fields serialized into child tables / split into column pairs
@@ -75,6 +78,7 @@ class TestSchemaParity(unittest.TestCase):
             if hasattr(schema_mod, n)
         }
         types["AuditEvent"] = audit_mod.AuditEvent
+        types["Outcome"] = calibration_mod.Outcome
         for rec_name, (table, extras, renames) in TABLE_MAP.items():
             cols = self.tables[table]
             expected_cols = set(extras)
@@ -104,7 +108,7 @@ class TestSchemaParity(unittest.TestCase):
         sql = SCHEMA_SQL.read_text()
         for table in (
             "roles", "candidates", "assessments",
-            "submissions", "score_reports", "audit_events",
+            "submissions", "score_reports", "audit_events", "outcomes",
         ):
             with self.subTest(table=table):
                 self.assertIn(f"{table}_tenant_idx", sql)

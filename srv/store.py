@@ -15,6 +15,7 @@ the database's job, not the store's.
 """
 from typing import NamedTuple, Protocol
 
+from ee.calibration import Outcome
 from src.audit import AuditEvent
 from src.schemas import Assessment, FlawedProposal, ScoreReport, Submission
 
@@ -42,6 +43,10 @@ class Store(Protocol):
 
     def append_audit(self, events: tuple[AuditEvent, ...]) -> None: ...
 
+    def put_outcome(self, outcome: Outcome, tenant_id: str) -> None: ...
+
+    def list_outcomes(self) -> tuple[Outcome, ...]: ...
+
     def load_state(self) -> StoredState:
         """Full read for engine rehydration on boot."""
         ...
@@ -56,6 +61,8 @@ class MemoryStore:
         self.submissions: dict[str, Submission] = {}
         self.reports: dict[str, ScoreReport] = {}
         self.audit_events: list[AuditEvent] = []
+        # keyed by assessment_id — latest decision wins
+        self.outcomes: dict[str, Outcome] = {}
 
     def put_proposal(self, proposal: FlawedProposal) -> None:
         self.proposals[proposal.id] = proposal
@@ -71,6 +78,12 @@ class MemoryStore:
 
     def append_audit(self, events: tuple[AuditEvent, ...]) -> None:
         self.audit_events.extend(events)
+
+    def put_outcome(self, outcome: Outcome, tenant_id: str) -> None:
+        self.outcomes[outcome.assessment_id] = outcome
+
+    def list_outcomes(self) -> tuple[Outcome, ...]:
+        return tuple(self.outcomes.values())
 
     def load_state(self) -> StoredState:
         return StoredState(

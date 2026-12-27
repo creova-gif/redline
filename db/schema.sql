@@ -127,6 +127,16 @@ CREATE TABLE IF NOT EXISTS rubric_scores (
     PRIMARY KEY (report_id, dimension)
 );
 
+-- ATS-reported hiring decisions (ee/calibration): one terminal
+-- decision per assessment; latest write wins, audit chain attests all.
+CREATE TABLE IF NOT EXISTS outcomes (
+    assessment_id text PRIMARY KEY REFERENCES assessments(id) ON DELETE CASCADE,
+    tenant_id     text NOT NULL REFERENCES tenants(id),
+    decision      text NOT NULL,
+    at            text NOT NULL
+);
+CREATE INDEX IF NOT EXISTS outcomes_tenant_idx ON outcomes (tenant_id);
+
 -- Hash-chained audit trail (ADR-003): seq + digest links.
 CREATE TABLE IF NOT EXISTS audit_events (
     seq          bigint PRIMARY KEY,

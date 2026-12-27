@@ -16,16 +16,19 @@ import threading
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
+from urllib.parse import parse_qs
 
+from ee.calibration import Decision, Outcome, calibrate
 from ee.license import (
     Feature,
+    License,
     LicenseError,
     require_feature,
     verify_license,
 )
 from src.audit import AuditEvent
 from src.engine import Engine, EngineError
-from src.schemas import SchemaError, Submission, from_dict, to_dict
+from src.schemas import ResultTag, SchemaError, Submission, from_dict, to_dict
 from srv.share import (
     ShareError,
     mint_share_token,
@@ -139,6 +142,17 @@ class _App:
         )
         return report
 
+    def _require_feature(
+        self, license_token: str, feature: Feature, now: str
+    ) -> License:
+        if not self.secret:
+            raise ApiError(403, "not configured on this deployment")
+        try:
+            lic = verify_license(license_token, self.secret, now=now)
+            return require_feature(lic, feature)
+        except LicenseError as e:
+            raise ApiError(403, str(e)) from e
+
     def share_report(
         self, report_id: str, license_token: str, now: str
     ) -> dict[str, Any]:
@@ -146,11 +160,9 @@ class _App:
             raise ApiError(403, "sharing is not configured on this deployment")
         if report_id not in self.engine.reports:
             raise ApiError(404, f"unknown report {report_id}")
-        try:
-            lic = verify_license(license_token, self.secret, now=now)
-            require_feature(lic, Feature.PROOF_OF_WORK_PAGES)
-        except LicenseError as e:
-            raise ApiError(403, str(e)) from e
+        self._require_feature(
+            license_token, Feature.PROOF_OF_WORK_PAGES, now
+        )
         token = mint_share_token(
             report_id=report_id, issued_at=now, secret=self.secret
         )
@@ -183,6 +195,100 @@ class _App:
         )
         return proof_of_work_doc(report, attestation=attestation)
 
+    def record_outcome(
+        self,
+        body: dict[str, Any],
+        license_token: str,
+        now: str,
+        actor: str,
+    ) -> dict[str, Any]:
+        assessment_id = str(body.get("assessment_id", ""))
+        if not assessment_id:
+            raise ApiError(400, "missing assessment_id")
+        assessment = self.engine.assessments.get(assessment_id)
+        if assessment is None:
+            raise ApiError(404, f"unknown assessment {assessment_id}")
+        self._require_feature(license_token, Feature.ATS_CALIBRATION, now)
+        if "tenant_id" in body and str(body["tenant_id"]) != (
+            assessment.tenant_id
+        ):
+            raise ApiError(403, "outcome tenant does not match assessment")
+        try:
+            decision = Decision(str(body.get("decision", "")))
+        except ValueError:
+            raise ApiError(
+                400,
+                "decision must be one of: "
+                + ", ".join(d.value for d in Decision),
+            ) from None
+        at = str(body.get("at", ""))
+        try:
+            outcome = Outcome(
+                assessment_id=assessment_id, decision=decision, at=at
+            )
+        except SchemaError as e:
+            raise ApiError(400, f"invalid outcome: {e}") from e
+        # audit-first ordering (ADR-007): the attempt is chained even if
+        # the entity write below fails
+        since = len(self.engine.audit)
+        self.engine.audit.append(
+            at=at,
+            actor=actor,
+            action="outcome.recorded",
+            entity_type="Outcome",
+            entity_id=assessment_id,
+            tenant_id=assessment.tenant_id,
+            payload={"decision": decision.value},
+        )
+        self.store.append_audit(_new_events(self.engine, since))
+        self.store.put_outcome(outcome, assessment.tenant_id)
+        return {
+            "type": "Outcome",
+            "assessment_id": assessment_id,
+            "decision": decision.value,
+            "at": at,
+        }
+
+    def calibration(
+        self, params: dict[str, list[str]], license_token: str, now: str
+    ) -> dict[str, Any]:
+        lic = self._require_feature(
+            license_token, Feature.ATS_CALIBRATION, now
+        )
+        tag_raw = params.get("tag", [""])[0]
+        try:
+            tag = ResultTag(tag_raw)
+        except ValueError:
+            raise ApiError(
+                400,
+                "tag (result_tag) is required and must be one of: "
+                + ", ".join(t.value for t in ResultTag),
+            ) from None
+        try:
+            threshold = float(params.get("threshold", ["0.5"])[0])
+        except ValueError:
+            raise ApiError(400, "threshold must be a float") from None
+        try:
+            rep = calibrate(
+                self.engine.reports.values(),
+                self.store.list_outcomes(),
+                lic,
+                result_tag=tag,
+                threshold=threshold,
+            )
+        except SchemaError as e:
+            raise ApiError(400, str(e)) from e
+        return {
+            "type": "CalibrationReport",
+            "result_tag": rep.result_tag.value,
+            "n_outcomes": rep.n_outcomes,
+            "n_matched": rep.n_matched,
+            "mean_score_hired": rep.mean_score_hired,
+            "mean_score_rejected": rep.mean_score_rejected,
+            "threshold": rep.threshold,
+            "threshold_accuracy": rep.threshold_accuracy,
+        }
+
 
 def _typed(doc: dict[str, Any], type_name: str):
     try:
@@ -196,8 +302,15 @@ def _typed(doc: dict[str, Any], type_name: str):
     return obj
 
 
-def _routes(app: _App, method: str, path: str,
-            body: dict[str, Any] | None, actor: str):
+def _routes(
+    app: _App,
+    method: str,
+    path: str,
+    query: dict[str, list[str]],
+    body: dict[str, Any] | None,
+    actor: str,
+    license_token: str,
+):
     if method == "GET" and path == "/healthz":
         head = app.engine.audit.head
         return 200, {"ok": True, "audit_head": head.digest if head else None}
@@ -229,6 +342,14 @@ def _routes(app: _App, method: str, path: str,
         return 201, app.share_report(rid, license_token, now)
     if method == "GET" and path.startswith("/v1/share/"):
         return 200, app.public_proof(path.rsplit("/", 1)[-1])
+    if method == "POST" and path == "/v1/outcomes":
+        assert body is not None
+        token = license_token or str(body.get("license", ""))
+        now = str(body.get("now", "")) or datetime.now(UTC).isoformat()
+        return 201, app.record_outcome(body, token, now, actor)
+    if method == "GET" and path == "/v1/calibration":
+        now = query.get("now", [""])[0] or datetime.now(UTC).isoformat()
+        return 200, app.calibration(query, license_token, now)
     if method == "POST" and path == "/v1/proposals":
         assert body is not None
         record = body.get("record", body)
@@ -262,6 +383,9 @@ def make_handler(app: _App):
 
         def _dispatch(self, method: str) -> None:
             actor = self.headers.get("X-Actor", "api:anonymous")
+            license_token = self.headers.get("X-License", "")
+            path, _, qs = self.path.partition("?")
+            query = parse_qs(qs)
             body: dict[str, Any] | None = None
             try:
                 if method == "POST":
@@ -272,7 +396,7 @@ def make_handler(app: _App):
                         raise ApiError(400, "request body must be a JSON object")
                 with app.lock:
                     status, payload = _routes(
-                        app, method, self.path.split("?")[0], body, actor
+                        app, method, path, query, body, actor, license_token
                     )
             except json.JSONDecodeError as e:
                 status, payload = 400, {"error": f"bad JSON: {e}"}

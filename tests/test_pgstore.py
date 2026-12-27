@@ -11,6 +11,7 @@ import pytest
 
 psycopg = pytest.importorskip("psycopg")  # driver gate
 
+from ee.calibration import Decision, Outcome
 from src.audit import GENESIS_DIGEST, AuditLog
 from src.engine import Engine
 from src.schemas import (
@@ -155,6 +156,19 @@ class TestPostgresStore(unittest.TestCase):
             tables,
             ["submissions", "edits", "comments", "telemetry_events"],
         )
+
+    def test_put_outcome_upserts_decision(self):
+        o = Outcome(
+            assessment_id="asmt_1",
+            decision=Decision.HIRED,
+            at="2026-12-25T15:00:00Z",
+        )
+        self.store.put_outcome(o, "t1")
+        kind, sql, row = self.conn.calls[0]
+        self.assertEqual(kind, "execute")
+        self.assertIn("outcomes", sql)
+        self.assertIn("ON CONFLICT (assessment_id) DO UPDATE", sql)
+        self.assertEqual(row, ("asmt_1", "t1", "hired", o.at))
 
     def test_append_audit_writes_chain_columns(self):
         log = AuditLog()
