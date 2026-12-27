@@ -17,4 +17,5 @@
   - [x] Tenant API keys & provisioning: `api_keys` (hash-only) + tenant/platform scopes enforced on all `/v1` routes, `srv/provision.py` mint/revoke CLI, `--bootstrap` dev seeding, web proxies inject `REDLINE_API_KEY` — caller-supplied `tenant_id` no longer trusted
   - [x] Candidate invite tokens: `candidate_tokens` + `POST /v1/assessments/{id}/invite` mint + scoped revoke, open `GET /v1/invite/{token}` redacted doc + `POST /v1/invite/{token}/submit` token-pinned scoring — candidates no longer ride the tenant key
   - [x] Candidate invite page: `/a/[token]` — server-fetched redacted doc, lean `InviteEditor` (comment/replace/delete + hashed AI telemetry via shared `OpsAccumulator`), submit through the token (server injects redacted `tenant_id`), sealed confirmation with chain attestation
+  - [x] Partner-verifiable audit: `GET /v1/audit` — tenant-scoped event slice with recomputable digests + global head for external notarization
   - [ ] Design-partner pilot & held-out real eval (gate for M3 promotion)

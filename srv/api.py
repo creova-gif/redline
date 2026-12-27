@@ -26,7 +26,7 @@ from ee.license import (
     require_feature,
     verify_license,
 )
-from src.audit import AuditEvent
+from src.audit import GENESIS_DIGEST, AuditEvent
 from src.engine import Engine, EngineError
 from src.schemas import ResultTag, SchemaError, Submission, from_dict, to_dict
 from srv.auth import (
@@ -389,6 +389,33 @@ class _App:
             "report_id": report.id,
         }
 
+    def audit_verify(self, tenant_id: str) -> dict[str, Any]:
+        """Partner-facing chain check. Returns the tenant's own events
+        verbatim — digest + prev_digest included — so a partner can
+        re-walk the hashes client-side and prove their slice was not
+        tampered with. The global head is a notarizable anchor:
+        pinning it externally binds the entire shared chain. The
+        server also re-verifies the full chain and reports it.
+        Platform keys never reach here (they hold no tenant data)."""
+        events = self.engine.audit
+        head = events.head
+        return {
+            "type": "AuditVerify",
+            "verified": events.verify(),
+            "chain_length": len(events),
+            "genesis": GENESIS_DIGEST,
+            "head": (
+                {"seq": head.seq, "at": head.at, "digest": head.digest}
+                if head
+                else None
+            ),
+            "events": [
+                e.body() | {"digest": e.digest}
+                for e in events
+                if e.tenant_id == tenant_id
+            ],
+        }
+
     def calibration(
         self,
         params: dict[str, list[str]],
@@ -557,6 +584,8 @@ def _routes(
     if method == "GET" and path == "/v1/calibration":
         now = query.get("now", [""])[0] or datetime.now(UTC).isoformat()
         return 200, app.calibration(query, license_token, now, tenant)
+    if method == "GET" and path == "/v1/audit":
+        return 200, app.audit_verify(tenant)
     if method == "POST" and path == "/v1/assessments":
         assert body is not None
         return 201, to_dict(app.assign(body, actor, tenant))
