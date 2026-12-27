@@ -47,9 +47,15 @@ invite itself must be the credential.
   security property, revocation the operational one.
 - Multiple live tokens per assessment are allowed (e.g. re-sent
   links); each is independently revocable.
-- Tokens don't expire with `due_at` — submissions past due still
-  reach the engine, which owns lifecycle rules. Invite revocation is
-  the employer's lever, not clock semantics.
+- `POST …/submit` enforces `due_at` on **server wall-clock** at
+  ingest → 409 `invite past due` (revised from the initial "clock
+  semantics are the employer's lever" stance: a deadline the
+  candidate can bypass by writing an earlier `submitted_at` is not a
+  deadline). Ingest-time checks don't touch engine determinism —
+  replayed state never re-runs enforcement. The tenant-keyed submit
+  path stays unenforced by design: accepting a late candidate is
+  employer discretion, and the chain records the declared
+  `submitted_at` honestly either way.
 - `report_id` in the acceptance lets the employer's side correlate
   (the report itself remains tenant-key-only to read).
 - Follow-up if partners ask: per-token use limits, invite expiry

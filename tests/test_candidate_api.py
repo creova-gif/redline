@@ -67,7 +67,7 @@ class CandidateApiTestCase(unittest.TestCase):
         cls.httpd.server_close()
         cls.thread.join(timeout=5)
 
-    def _assessment(self) -> str:
+    def _assessment(self, due_at: str = "2099-01-01T00:00:00Z") -> str:
         """Register proposal + assign under demo-tenant → aid."""
         _req(
             self.base, "POST", "/v1/proposals",
@@ -83,7 +83,7 @@ class CandidateApiTestCase(unittest.TestCase):
                 "role_id": "demo-role",
                 "proposal_id": PROPOSAL_DOC["id"],
                 "assigned_at": f"2026-12-25T09:{type(self).n % 60:02d}:00Z",
-                "due_at": "2026-12-25T18:00:00Z",
+                "due_at": due_at,
             },
             key=self.tenant_key,
         )
@@ -217,6 +217,22 @@ class CandidateApiTestCase(unittest.TestCase):
         self.assertEqual(s, 200)
         self.assertEqual(a["tenant_id"], "demo-tenant")
         self.assertEqual(a["status"], "scored")
+
+    def test_candidate_submit_past_due_409(self):
+        """Deadline enforcement is wall-clock at ingest — the declared
+        submitted_at can't backdate a late submit past the check."""
+        aid = self._assessment(due_at="2020-01-01T00:00:00Z")
+        token = self._invite(aid)["token"]
+        sub = dict(SUBMISSION_DOC, assessment_id=aid)
+        status, err = _req(
+            self.base, "POST", f"/v1/invite/{token}/submit", sub
+        )
+        self.assertEqual(status, 409)
+        self.assertIn("past due", err["error"])
+        # the invite doc itself still resolves — closed, not broken
+        s, doc = _req(self.base, "GET", f"/v1/invite/{token}")
+        self.assertEqual(s, 200)
+        self.assertEqual(doc["status"], "assigned")
 
     def test_forged_token_submit_403(self):
         sub = dict(SUBMISSION_DOC, assessment_id="asmt_x")

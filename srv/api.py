@@ -352,6 +352,20 @@ class _App:
         a = self.engine.assessments.get(tok.assessment_id)
         if a is None:
             raise ApiError(404, "unknown or expired invite")
+        # deadline enforcement lives at ingest on server wall-clock —
+        # a candidate-declared submitted_at could be backdated. The
+        # tenant-keyed submit path stays unenforced: accepting a late
+        # candidate is employer discretion, and the chain records the
+        # declared timestamp honestly either way.
+        try:
+            due = datetime.fromisoformat(a.due_at)
+        except ValueError:
+            due = None
+        if due is not None:
+            if due.tzinfo is None:
+                due = due.replace(tzinfo=UTC)
+            if datetime.now(UTC) > due:
+                raise ApiError(409, "invite past due")
         # the redacted invite doc never exposes tenant_id, so the
         # server injects it — the token already pins the tenant. A
         # supplied value must still match.
