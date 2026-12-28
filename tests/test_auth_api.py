@@ -197,7 +197,7 @@ class AuthApiTestCase(unittest.TestCase):
         self.assertNotIn(aid, [a["id"] for a in doc["assessments"]])
 
     def test_report_list_is_tenant_scoped(self):
-        aid, rid = self._scored_report()
+        _aid, rid = self._scored_report()
         status, doc = _req(
             self.base, "GET", "/v1/reports", key=self.tenant_key
         )

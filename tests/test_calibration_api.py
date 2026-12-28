@@ -179,6 +179,22 @@ class CalibrationApiTestCase(unittest.TestCase):
             self.store.outcomes[aid][0].decision.value, "rejected"
         )
 
+    def test_outcome_list_is_tenant_scoped(self):
+        aid = self._scored_assessment()
+        s, _ = self._post_outcome(aid, license=_license())
+        self.assertEqual(s, 201)
+        s, doc = _req(self.base, "GET", "/v1/outcomes")
+        self.assertEqual(s, 200, doc)
+        ours = [
+            o["assessment_id"]
+            for o in doc["outcomes"]
+            if o["assessment_id"] == aid
+        ]
+        self.assertEqual(ours, [aid])
+        self.assertTrue(
+            all("decision" in o and "at" in o for o in doc["outcomes"])
+        )
+
     def test_calibration_requires_tag(self):
         status, err = _req(
             self.base, "GET", "/v1/calibration", license=_license()

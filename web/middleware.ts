@@ -17,6 +17,7 @@ const PROTECTED = [
   "/api/reports",
   "/api/proposals",
   "/api/share",
+  "/api/outcomes",
 ];
 const COOKIE = "rl_dash";
 
@@ -72,5 +73,6 @@ export const config = {
     "/api/reports/:path*",
     "/api/proposals/:path*",
     "/api/share/:path*",
+    "/api/outcomes/:path*",
   ],
 };

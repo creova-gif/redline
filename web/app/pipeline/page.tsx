@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import type {
   Assessment,
   FlawedProposal,
+  Outcome,
   ScoreReport,
 } from "@/lib/schema";
 
@@ -20,6 +21,7 @@ export default function Pipeline() {
   const [err, setErr] = useState("");
   const [invites, setInvites] = useState<Record<string, string>>({});
   const [proofs, setProofs] = useState<Record<string, string>>({});
+  const [outcomes, setOutcomes] = useState<Record<string, string>>({});
   const [openReport, setOpenReport] = useState<string | null>(null);
   const [form, setForm] = useState({
     candidate_id: "",
@@ -30,15 +32,26 @@ export default function Pipeline() {
   const [busy, setBusy] = useState(false);
 
   const refresh = useCallback(async () => {
-    const [a, r, p] = await Promise.all([
+    const [a, r, p, o] = await Promise.all([
       fetch("/api/assessments").then((x) => x.json()),
       fetch("/api/reports").then((x) => x.json()),
       fetch("/api/proposals").then((x) => x.json()),
+      fetch("/api/outcomes").then((x) => x.json()),
     ]);
     if (a.error) setErr(a.error);
     else setAssessments(a.assessments ?? []);
     if (r.reports) setReports(r.reports);
     if (p.proposals) setProposals(p.proposals);
+    if (o.outcomes) {
+      setOutcomes(
+        Object.fromEntries(
+          (o.outcomes as Outcome[]).map((x) => [
+            x.assessment_id,
+            x.decision,
+          ]),
+        ),
+      );
+    }
   }, []);
 
   useEffect(() => {
@@ -76,6 +89,21 @@ export default function Pipeline() {
       return;
     }
     setProofs((m) => ({ ...m, [aid]: doc.path }));
+  };
+
+  const recordOutcome = async (aid: string, decision: string) => {
+    setErr("");
+    const res = await fetch("/api/outcomes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ assessment_id: aid, decision }),
+    });
+    const doc = await res.json();
+    if (!res.ok) {
+      setErr(doc.error ?? `outcome error ${res.status}`);
+      return;
+    }
+    setOutcomes((m) => ({ ...m, [aid]: decision }));
   };
 
   const assign = async () => {
@@ -204,6 +232,24 @@ export default function Pipeline() {
                     <button onClick={() => mintProof(rep.id, a.id)}>
                       Proof-of-work link
                     </button>
+                    {outcomes[a.id] ? (
+                      <span className="tag">
+                        outcome: {outcomes[a.id]}
+                      </span>
+                    ) : (
+                      <>
+                        <button
+                          onClick={() => recordOutcome(a.id, "hired")}
+                        >
+                          hired
+                        </button>
+                        <button
+                          onClick={() => recordOutcome(a.id, "rejected")}
+                        >
+                          rejected
+                        </button>
+                      </>
+                    )}
                   </>
                 )}
               </div>

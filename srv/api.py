@@ -605,6 +605,12 @@ def _routes(
                 if r.tenant_id == tenant
             ]
         }
+    if method == "GET" and path == "/v1/outcomes":
+        return 200, {
+            "outcomes": [
+                to_dict(o) for o in app.store.list_outcomes(tenant)
+            ]
+        }
     if method == "GET" and path.startswith("/v1/reports/"):
         rid = path.rsplit("/", 1)[-1]
         r = app.engine.reports.get(rid)

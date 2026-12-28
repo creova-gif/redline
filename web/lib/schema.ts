@@ -154,3 +154,10 @@ export interface ScoreReport {
   result_tag: ResultTag;
   created_at: string;
 }
+
+/** ATS outcome (ee/calibration.py) — tenant-scoped decision record. */
+export interface Outcome {
+  assessment_id: string;
+  decision: "hired" | "rejected";
+  at: string;
+}
