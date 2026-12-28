@@ -22,7 +22,7 @@ _Last updated: commit `ef31c32` (feedback intake)._
 | Marketing site | **Pass** | `/` `/product` `/pricing` `/candidates` `/security` `/privacy` `/terms` `/demo` `/feedback` — no invented claims; `/security` describes only shipped controls. |
 | Security | **Pass** | `SECURITY.md`, `docs/THREAT_MODEL.md` + `test_threat_model.py`, hash-only secrets at rest, capability-scoped credentials, deny-by-default web gate. |
 | Quality — tests/lint/build | **Pass** | 162 tests pass (3 skipped: PG integration w/o DSN), ruff + mypy clean, `next build` 22 routes. |
-| Performance | **Pass (baseline)** | No load model yet; in-memory path is O(n) scans — fine at pilot scale, noted for M3. |
+| Performance | **Pass (measured)** | Baseline recorded in `docs/OPERATIONS.md`: all routes sub-16ms p99 (memory store, 60 req/route). PG path to re-baseline at deploy. |
 | Accessibility | **Pass (WCAG AA pass)** | Full audit: all text ≥4.5:1 (deep-variant tokens for paper, `--vermilion-night` on night); form labels + `aria-label`s on ops toolbars; `role="alert"`/`role="status"` live regions; skip link; global `:focus-visible`; `prefers-reduced-motion`. |
 | Repository | **Pass** | README, AGENTS/CLAUDE, ADRs, `.env.example`, issue + PR templates, CHANGELOG. |
 | GitHub — reviewable PRs | **Blocked (external)** | No git remote configured. All work lands on local `main`. `docs/PR_REVIEW_LOG.md` records this; unblocks when a remote + reviewers exist. |
@@ -31,14 +31,12 @@ _Last updated: commit `ef31c32` (feedback intake)._
 
 ## Outstanding items (not release-blocking)
 
-- **Performance baseline** — no load test; documented as pilot-scale.
 - **Screen-reader walkthrough** — axe-level checks done; no NVDA/
   VoiceOver session yet (manual pass recommended before M3).
-- **Invite revoke UI** — `DELETE /v1/assessments/{id}/invite/{tid}`
-  exists at the API; no pipeline button for it (documented, low value
-  at pilot scale).
 - **`GET /api/outcomes` proxy gating** — outcomes list is proxied and
   dashboard-gated; fine for pilot, revisit if per-recruiter auth lands.
+- **Canonical domain** — `REDLINE_SITE_URL` unset → sitemap uses
+  localhost; set at deploy.
 
 ## External blockers
 
