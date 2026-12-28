@@ -19,7 +19,9 @@ export default function Pipeline() {
   const [reports, setReports] = useState<ScoreReport[]>([]);
   const [proposals, setProposals] = useState<FlawedProposal[]>([]);
   const [err, setErr] = useState("");
-  const [invites, setInvites] = useState<Record<string, string>>({});
+  const [invites, setInvites] = useState<
+    Record<string, { path: string; tokenId: string; revoked?: boolean }>
+  >({});
   const [proofs, setProofs] = useState<Record<string, string>>({});
   const [outcomes, setOutcomes] = useState<Record<string, string>>({});
   const [openReport, setOpenReport] = useState<string | null>(null);
@@ -73,7 +75,26 @@ export default function Pipeline() {
       setErr(doc.error ?? `invite error ${res.status}`);
       return;
     }
-    setInvites((m) => ({ ...m, [aid]: doc.path }));
+    setInvites((m) => ({
+      ...m,
+      [aid]: { path: doc.path, tokenId: doc.token_id },
+    }));
+  };
+
+  const revokeInvite = async (aid: string) => {
+    setErr("");
+    const inv = invites[aid];
+    if (!inv) return;
+    const res = await fetch(
+      `/api/assessments/${aid}/invite/${inv.tokenId}`,
+      { method: "DELETE" },
+    );
+    const doc = await res.json();
+    if (!res.ok) {
+      setErr(doc.error ?? `revoke error ${res.status}`);
+      return;
+    }
+    setInvites((m) => ({ ...m, [aid]: { ...inv, revoked: true } }));
   };
 
   const mintProof = async (rid: string, aid: string) => {
@@ -264,8 +285,15 @@ export default function Pipeline() {
               {invites[a.id] && (
                 <p className="flaw-hint">
                   candidate link:{" "}
-                  <a href={invites[a.id]}>{invites[a.id]}</a> (shown
-                  once)
+                  <a href={invites[a.id].path}>{invites[a.id].path}</a>{" "}
+                  (shown once){" "}
+                  {invites[a.id].revoked ? (
+                    <span className="rtag polish">revoked</span>
+                  ) : (
+                    <button onClick={() => revokeInvite(a.id)}>
+                      revoke
+                    </button>
+                  )}
                 </p>
               )}
               {proofs[a.id] && (

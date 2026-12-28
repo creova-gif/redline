@@ -365,9 +365,13 @@ a { color: var(--cobalt); }
   border: 1px solid var(--paper-line);
   color: var(--ink-dim);
 }
-.rtag.strong { border-color: var(--seal-deep); color: var(--seal-deep); }
-.rtag.review { border-color: var(--amber-deep); color: var(--amber-deep); }
-.rtag.polish { border-color: var(--vermilion-deep); color: var(--vermilion-deep); }
+.rtag.strong { border-color: var(--seal); color: var(--seal); }
+.rtag.review { border-color: var(--amber); color: var(--amber); }
+.rtag.polish { border-color: var(--vermilion-night); color: var(--vermilion-night); }
+/* paper-register chips get the deep variants (AA on #f4f1ea) */
+.mkt .rtag.strong { border-color: var(--seal-deep); color: var(--seal-deep); }
+.mkt .rtag.review { border-color: var(--amber-deep); color: var(--amber-deep); }
+.mkt .rtag.polish { border-color: var(--vermilion-deep); color: var(--vermilion-deep); }
 
 @media (max-width: 640px) {
   .mkt-nav { padding: 1rem 1.25rem; flex-wrap: wrap; row-gap: 0.6rem; }

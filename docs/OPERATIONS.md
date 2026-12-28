@@ -42,6 +42,20 @@ See `.env.example` for the full surface with comments.
 There is no metrics endpoint yet — monitoring is HTTP probes on the
 two signals above plus process supervision.
 
+### Baseline (memory store, 60 requests/route, local)
+
+| Route | p50 | p99 |
+|---|---|---|
+| `GET /healthz` | 1.1 ms | 15.0 ms |
+| `GET /v1/proposals` | 0.8 ms | 6.0 ms |
+| `GET /v1/assessments` | 0.7 ms | 2.0 ms |
+| `GET /v1/audit` | 0.7 ms | 1.9 ms |
+| `GET /v1/feedback` | 0.6 ms | 3.3 ms |
+| `POST /v1/feedback` | 0.7 ms | 2.5 ms |
+
+Pilot-scale is comfortably sub-20ms p99. The Postgres path adds a
+round-trip per write; re-baseline there before a real deployment.
+
 ## Logs
 
 - Engine: stdout/stderr (structured `ApiError` JSON to clients;
