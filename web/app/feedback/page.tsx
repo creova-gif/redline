@@ -31,7 +31,7 @@ export default function Feedback() {
   return (
     <div className="mkt">
       <MktNav />
-      <main className="mkt-main">
+      <main className="mkt-main" id="main">
         <section className="mkt-hero">
           <h1>
             Tell us what <em>broke</em> —<br />
@@ -43,7 +43,7 @@ export default function Feedback() {
             account needed.
           </p>
           {done ? (
-            <p className="mkt-label">
+            <p className="mkt-label" role="status">
               received — <code>{done}</code>. Thank you.
             </p>
           ) : (
@@ -52,19 +52,21 @@ export default function Feedback() {
               className="mkt-login"
               style={{ maxWidth: "40rem", flexDirection: "column" }}
             >
+              <label htmlFor="source">you are</label>
               <select
+                id="source"
                 value={source}
                 onChange={(e) => setSource(e.target.value)}
-                aria-label="you are"
               >
                 <option value="employer">an employer</option>
                 <option value="candidate">a candidate</option>
                 <option value="visitor">just looking</option>
               </select>
+              <label htmlFor="body">what happened?</label>
               <textarea
+                id="body"
                 value={body}
                 onChange={(e) => setBody(e.target.value)}
-                placeholder="What happened? What did you expect?"
                 rows={5}
                 required
                 style={{ flex: 1 }}
@@ -74,7 +76,11 @@ export default function Feedback() {
               </button>
             </form>
           )}
-          {error && <p className="mkt-error">{error}</p>}
+          {error && (
+            <p className="mkt-error" role="alert">
+              {error}
+            </p>
+          )}
         </section>
       </main>
       <MktFooter />

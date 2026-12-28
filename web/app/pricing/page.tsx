@@ -9,7 +9,7 @@ export default function Pricing() {
   return (
     <div className="mkt">
       <MktNav />
-      <main className="mkt-main">
+      <main className="mkt-main" id="main">
         <section className="mkt-hero">
           <h1>
             Pay for <em>signal</em>, not seats.

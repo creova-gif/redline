@@ -33,7 +33,7 @@ function LoginForm() {
 
   return (
     <div className="mkt">
-      <main className="mkt-main">
+      <main className="mkt-main" id="main">
         <section className="mkt-hero">
           <h1>
             Employer <em>sign in</em>.
@@ -44,11 +44,12 @@ function LoginForm() {
             the credential.
           </p>
           <form onSubmit={submit} className="mkt-login">
+            <label htmlFor="passphrase">dashboard passphrase</label>
             <input
+              id="passphrase"
               type="password"
               value={passphrase}
               onChange={(e) => setPassphrase(e.target.value)}
-              placeholder="dashboard passphrase"
               autoComplete="current-password"
               required
             />
@@ -56,7 +57,11 @@ function LoginForm() {
               {busy ? "checking…" : "Open the pipeline"}
             </button>
           </form>
-          {error && <p className="mkt-error">{error}</p>}
+          {error && (
+            <p className="mkt-error" role="alert">
+              {error}
+            </p>
+          )}
         </section>
       </main>
     </div>

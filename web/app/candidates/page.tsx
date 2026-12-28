@@ -9,7 +9,7 @@ export default function Candidates() {
   return (
     <div className="mkt">
       <MktNav />
-      <main className="mkt-main">
+      <main className="mkt-main" id="main">
         <section className="mkt-hero">
           <h1>
             Didn't get the job?

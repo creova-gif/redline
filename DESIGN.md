@@ -30,12 +30,15 @@ a marked-up document.
 | `--night-2` | `#161a21` | raised surface on night |
 | `--night-line` | `#262c38` | hairlines on night |
 | `--night-text` | `#e6e6e6` | primary text on night |
-| `--night-dim` | `#6b7280` | secondary text on night |
-| `--vermilion` | `#e23a2e` | marks, strikes, primary action |
-| `--vermilion-deep` | `#b92d23` | pressed/hover accent |
+| `--night-dim` | `#8a919a` | secondary text on night (AA ≥4.5) |
+| `--vermilion` | `#e23a2e` | strikes, large marks (≥24px), borders |
+| `--vermilion-deep` | `#b92d23` | vermilion for text/buttons on paper (AA) |
+| `--vermilion-night` | `#f2564a` | vermilion for text/hover on night (AA) |
 | `--cobalt` | `#4f7ddb` | AI telemetry, links on night |
-| `--seal` | `#3d9a68` | attestation, success |
-| `--amber` | `#f0a35e` | warnings, op tags |
+| `--seal` | `#3d9a68` | attestation on night; marks |
+| `--seal-deep` | `#2c7a50` | seal text on paper (AA) |
+| `--amber` | `#f0a35e` | warnings, op tags on night |
+| `--amber-deep` | `#8f5a17` | amber text on paper (AA) |
 
 ## Type
 
@@ -95,5 +98,11 @@ new shapes.
 - Do strike a real word; never fake a strikethrough glyph.
 - Never put flaws/ground-truth/tenant data anywhere visible — surfaces
   are redaction-shaped by construction.
-- Never decorative-only `--ink-faint` text below 14px on paper.
-- Dark-on-vermilion is forbidden: accent buttons carry paper text.
+- Never use `--ink-faint` for text that conveys content (2.4:1 on
+  paper — decorative/marks only).
+- Contrast is a release gate: text on paper uses the `*-deep`
+  variants (vermilion/seal/amber); on night use `--vermilion-night`
+  for vermilion text. `--vermilion` itself is for strikes, large
+  display marks and borders.
+- Solid buttons sit on `--vermilion-deep` and invert to paper +
+  vermilion-deep on hover — never brighten toward `--vermilion`.

@@ -9,7 +9,7 @@ export default function Product() {
   return (
     <div className="mkt">
       <MktNav />
-      <main className="mkt-main">
+      <main className="mkt-main" id="main">
         <section className="mkt-hero">
           <h1>
             One flawed doc in. <em>Judgment</em> out.

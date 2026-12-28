@@ -139,6 +139,7 @@ export default function InviteEditor({
 
       <div className="toolbar">
         <input
+          aria-label="comment on selected text"
           placeholder="comment on selection…"
           value={commentText}
           onChange={(e) => setCommentText(e.target.value)}
@@ -146,6 +147,7 @@ export default function InviteEditor({
           disabled={closed}
         />
         <input
+          aria-label="replacement text for selected span"
           placeholder="replacement text…"
           value={replaceText}
           onChange={(e) => setReplaceText(e.target.value)}
@@ -171,6 +173,7 @@ export default function InviteEditor({
       <div className="ai-box">
         <textarea
           rows={2}
+          aria-label="AI prompt or response text (hashed, never stored raw)"
           placeholder="paste what you asked / got from AI (hashed, never stored raw)"
           value={aiPayload}
           onChange={(e) => setAiPayload(e.target.value)}

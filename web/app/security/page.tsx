@@ -9,7 +9,7 @@ export default function Security() {
   return (
     <div className="mkt">
       <MktNav />
-      <main className="mkt-main">
+      <main className="mkt-main" id="main">
         <section className="mkt-hero">
           <h1>
             Built so a leak proves <em>nothing</em>.

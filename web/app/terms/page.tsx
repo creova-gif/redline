@@ -8,7 +8,7 @@ export default function Terms() {
   return (
     <div className="mkt">
       <MktNav />
-      <main className="mkt-main">
+      <main className="mkt-main" id="main">
         <section className="mkt-hero">
           <h1>Plain terms for a pilot product.</h1>
           <p className="lede">

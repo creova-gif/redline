@@ -136,12 +136,17 @@ export default function Pipeline() {
       <p className="meta">
         Assign flawed proposals, send candidate links, read the marks.
       </p>
-      {err && <p className="flaw-hint">error: {err}</p>}
+      {err && (
+          <p className="flaw-hint" role="alert">
+            error: {err}
+          </p>
+        )}
 
       <section className="ops">
         <h2>assign</h2>
         <div className="toolbar">
           <input
+            aria-label="candidate id"
             placeholder="candidate id"
             value={form.candidate_id}
             onChange={(e) =>
@@ -149,6 +154,7 @@ export default function Pipeline() {
             }
           />
           <input
+            aria-label="role id"
             placeholder="role id"
             value={form.role_id}
             onChange={(e) =>
@@ -156,6 +162,7 @@ export default function Pipeline() {
             }
           />
           <select
+            aria-label="flawed proposal"
             value={form.proposal_id}
             onChange={(e) =>
               setForm((f) => ({ ...f, proposal_id: e.target.value }))
@@ -170,6 +177,7 @@ export default function Pipeline() {
             ))}
           </select>
           <input
+            aria-label="due date (ISO-8601)"
             placeholder="due (ISO-8601)"
             value={form.due_at}
             onChange={(e) =>

@@ -6,6 +6,9 @@ import type { ReactNode } from "react";
 export function MktNav() {
   return (
     <nav className="mkt-nav">
+      <Link href="#main" className="skip-link">
+        skip to content
+      </Link>
       <Link href="/" className="wordmark">
         redline<em>.</em>
       </Link>

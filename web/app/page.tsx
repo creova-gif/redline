@@ -10,7 +10,7 @@ export default function Landing() {
   return (
     <div className="mkt">
       <MktNav />
-      <main className="mkt-main">
+      <main className="mkt-main" id="main">
         <section className="mkt-hero">
           <h1>
             The <Strike>résumé</Strike> says who.
