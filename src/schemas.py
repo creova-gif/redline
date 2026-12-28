@@ -387,8 +387,8 @@ def _coerce(tp: Any, value: Any) -> Any:
     return value
 
 
-def to_dict(record: Record) -> dict[str, Any]:
-    """Serialize a record to a JSON-safe dict with a ``type`` tag."""
+def to_dict(record: Any) -> dict[str, Any]:
+    """Serialize a dataclass record to a JSON-safe dict with a ``type`` tag."""
     out: dict[str, Any] = {"type": type(record).__name__}
     for f in fields(record):
         if f.name.startswith("_") or f.name.isupper():
@@ -397,7 +397,7 @@ def to_dict(record: Record) -> dict[str, Any]:
         if isinstance(v, Enum):
             v = v.value
         elif is_dataclass(v):
-            v = to_dict(v)  # type: ignore[arg-type]
+            v = to_dict(v)
             v.pop("type", None)
         elif isinstance(v, tuple):
             v = [_enum_or_dict(i) for i in v]
@@ -409,7 +409,7 @@ def _enum_or_dict(item: Any) -> Any:
     if isinstance(item, Enum):
         return item.value
     if is_dataclass(item):
-        d = to_dict(item)  # type: ignore[arg-type]
+        d = to_dict(item)
         d.pop("type", None)
         return d
     return item

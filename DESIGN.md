@@ -52,6 +52,36 @@ a marked-up document.
 - Result tags: uppercase tracked mono chips — `STRONG` seal,
   `REVIEW` amber, `OPEN` dim, `SILENT-POLISH` vermilion outline.
 
+## Components
+
+Normative inventory — new screens compose these before inventing
+new shapes.
+
+**Paper register** (`web/components/Marketing.tsx` + `mkt-*` classes):
+
+- `MktNav` / `MktFooter` — shared chrome. Footer carries the feedback
+  link; nav collapses to a second row at ≤640px.
+- `Strike` — vermilion struck word (the logo move). Use only on real
+  words being questioned.
+- `MarginNote` — hand-face annotation, rotated ~1–2deg.
+- `.mkt-btn` / `.mkt-btn-ghost` — vermilion solid w/ paper text,
+  or hairline outline. No dark-on-vermilion.
+- `.mkt-card` / `.mkt-card-mono` — plain-bordered panels, minimal
+  shadow; mono variant for spec data.
+- `.mkt-table` — hairline-ruled data rows.
+- `.mkt-login` — single-column form (login, feedback); mono inputs,
+  vermilion focus, `.mkt-error` for failures.
+- `.mkt-note` / `.mkt-spec` — caption text annotating real data.
+
+**Night register** (`web/app/*` + `web/components/`):
+
+- Ops surfaces reuse the existing app classes (ops chrome, ops
+  table, status tags); do not restyle toward paper.
+- `OpsAccumulator` — the ops ledger fed by candidate edits.
+- Status tags — uppercase tracked mono chips: `STRONG` seal,
+  `REVIEW` amber, `OPEN` dim, `SILENT-POLISH` vermilion outline.
+- Attestation block — monospace digest in `seal` green.
+
 ## Layout & motion
 
 - Marketing: 68rem max column, generous vertical rhythm, hairline
