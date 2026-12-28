@@ -20,4 +20,6 @@
   - [x] Partner-verifiable audit: `GET /v1/audit` — tenant-scoped event slice with recomputable digests + global head for external notarization
   - [x] Invite `due_at` enforcement: candidate submit past deadline → 409 (wall-clock at ingest; tenant path stays employer discretion)
   - [x] Employer pipeline `/pipeline`: assign → mint invite → read report → mint proof, all via server-side proxies; `GET /v1/proposals` shared-library reads + `GET /v1/reports` tenant-scoped list; assign injects key tenant when omitted
+  - [x] Marketing site + design system: `PRODUCT.md`/`DESIGN.md` records; paper-editorial register for marketing, night-ops for app; landing `/` (demo relocated to `/demo`), `/product`, `/pricing`, `/candidates`, `/security`, `/privacy`, `/terms`
+  - [x] Demo workflow (`docs/DEMO.md`) + deployment runbook (`docs/DEPLOYMENT.md`): env surface, provisioning, post-deploy smoke, rollback, backup/portability
   - [ ] Design-partner pilot & held-out real eval (gate for M3 promotion)
