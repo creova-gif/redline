@@ -41,6 +41,7 @@ from srv.candidate import (
     mint_candidate_token,
     resolve_candidate_token,
 )
+from srv.feedback import new_feedback
 from srv.share import (
     ShareError,
     mint_share_token,
@@ -335,6 +336,42 @@ class _App:
         return {"type": "CandidateInvite", "token_id": token_id,
                 "revoked": True}
 
+    def record_feedback(
+        self,
+        body: dict[str, Any],
+        now: str,
+        actor: str,
+        key: ApiKey | None,
+    ) -> dict[str, Any]:
+        """Open feedback intake — a tenant key binds the row, but no
+        key is required: candidates and visitors hold no credential.
+        Chained like every write so receipt is tamper-evident."""
+        source = str(body.get("source", "")).strip()
+        text = str(body.get("body", "")).strip()
+        if not source or not text:
+            raise ApiError(400, "feedback requires source and body")
+        if len(text) > 4000:
+            raise ApiError(400, "feedback body too long (max 4000)")
+        tenant_id = (
+            key.tenant_id if key and key.scope == TENANT_SCOPE else ""
+        )
+        fb = new_feedback(
+            source=source, body=text, at=now, tenant_id=tenant_id
+        )
+        since = len(self.engine.audit)
+        self.engine.audit.append(
+            at=now,
+            actor=actor,
+            action="feedback.received",
+            entity_type="Feedback",
+            entity_id=fb.id,
+            tenant_id=tenant_id,
+            payload={"source": source},
+        )
+        self.store.append_audit(_new_events(self.engine, since))
+        self.store.put_feedback(fb)
+        return {"type": "Feedback", "id": fb.id, "received": True}
+
     def candidate_invite(self, plaintext: str) -> dict[str, Any]:
         tok = resolve_candidate_token(plaintext, self.store)
         if tok is None:
@@ -530,6 +567,24 @@ def _routes(
         if method == "POST" and len(parts) == 5 and parts[4] == "submit":
             assert body is not None
             return 201, app.candidate_submit(token, body)
+
+    # -- open feedback intake (pilot channel): no key required; a
+    # tenant key on the request binds the row to that tenant ----------
+    if method == "POST" and path == "/v1/feedback":
+        assert body is not None
+        now = str(body.get("at", "")) or datetime.now(UTC).isoformat()
+        return 201, app.record_feedback(body, now, actor, key)
+    if method == "GET" and path == "/v1/feedback":
+        if key is None:
+            raise ApiError(401, "missing or invalid API key")
+        scope = (
+            None if key.scope == PLATFORM_SCOPE else key.tenant_id
+        )
+        return 200, {
+            "feedback": [
+                to_dict(f) for f in app.store.list_feedback(scope)
+            ]
+        }
 
     # -- shared proposal library: read by any valid key ---------------
     # tenants browse it to assign; platform administers it. Flaws are

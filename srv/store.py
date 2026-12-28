@@ -21,6 +21,7 @@ from src.audit import AuditEvent
 from src.schemas import Assessment, FlawedProposal, ScoreReport, Submission
 from srv.auth import ApiKey
 from srv.candidate import CandidateToken
+from srv.feedback import Feedback
 
 
 class StoredState(NamedTuple):
@@ -76,6 +77,14 @@ class Store(Protocol):
         False if no active token matched."""
         ...
 
+    def put_feedback(self, feedback: Feedback) -> None: ...
+
+    def list_feedback(
+        self, tenant_id: str | None = None
+    ) -> tuple[Feedback, ...]:
+        """tenant_id=None -> all rows (platform ops view)."""
+        ...
+
     def load_state(self) -> StoredState:
         """Full read for engine rehydration on boot."""
         ...
@@ -97,6 +106,8 @@ class MemoryStore:
         self.api_keys: dict[str, ApiKey] = {}
         # keyed by token_hash — candidate invite credentials
         self.candidate_tokens: dict[str, CandidateToken] = {}
+        # ordered append — feedback rows are read in receipt order
+        self.feedback: list[Feedback] = []
 
     def put_proposal(self, proposal: FlawedProposal) -> None:
         self.proposals[proposal.id] = proposal
@@ -154,6 +165,17 @@ class MemoryStore:
                 self.candidate_tokens[h] = replace(t, revoked_at=at)
                 return True
         return False
+
+    def put_feedback(self, feedback: Feedback) -> None:
+        self.feedback.append(feedback)
+
+    def list_feedback(
+        self, tenant_id: str | None = None
+    ) -> tuple[Feedback, ...]:
+        return tuple(
+            f for f in self.feedback
+            if tenant_id is None or f.tenant_id == tenant_id
+        )
 
     def load_state(self) -> StoredState:
         return StoredState(

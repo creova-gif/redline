@@ -8,6 +8,7 @@ import src.audit as audit_mod
 import src.schemas as schema_mod
 import srv.auth as auth_mod
 import srv.candidate as candidate_mod
+import srv.feedback as feedback_mod
 from src.schemas import field_names
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -38,6 +39,8 @@ TABLE_MAP: dict[str, tuple[str, set[str], dict[str, str]]] = {
     "ApiKey": ("api_keys", set(), {}),
     # service-layer record: one invite credential per assessment
     "CandidateToken": ("candidate_tokens", set(), {}),
+    # service-layer record: open feedback intake (tenant_id "" = anon)
+    "Feedback": ("feedback", set(), {}),
 }
 
 # fields serialized into child tables / split into column pairs
@@ -87,6 +90,7 @@ class TestSchemaParity(unittest.TestCase):
         types["Outcome"] = calibration_mod.Outcome
         types["ApiKey"] = auth_mod.ApiKey
         types["CandidateToken"] = candidate_mod.CandidateToken
+        types["Feedback"] = feedback_mod.Feedback
         for rec_name, (table, extras, renames) in TABLE_MAP.items():
             cols = self.tables[table]
             expected_cols = set(extras)

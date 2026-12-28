@@ -164,6 +164,16 @@ CREATE TABLE IF NOT EXISTS candidate_tokens (
 CREATE INDEX IF NOT EXISTS candidate_tokens_assessment_idx
     ON candidate_tokens (assessment_id);
 
+-- Pilot feedback (srv/feedback): open intake — tenant_id is "" when
+-- the writer holds no key (deliberately not a tenants FK).
+CREATE TABLE IF NOT EXISTS feedback (
+    id        text PRIMARY KEY,
+    tenant_id text NOT NULL DEFAULT '',
+    source    text NOT NULL,
+    body      text NOT NULL,
+    at        text NOT NULL
+);
+
 -- Hash-chained audit trail (ADR-003): seq + digest links.
 CREATE TABLE IF NOT EXISTS audit_events (
     seq          bigint PRIMARY KEY,

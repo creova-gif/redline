@@ -389,3 +389,18 @@ a { color: var(--cobalt); }
 }
 .mkt-login input:focus { outline: 2px solid var(--vermilion); outline-offset: 1px; }
 .mkt-error { font-family: var(--mono); font-size: 0.8rem; color: var(--vermilion); margin-top: 0.75rem; }
+
+.mkt-login select, .mkt-login textarea {
+  font-family: var(--mono);
+  font-size: 0.85rem;
+  padding: 0.55rem 0.8rem;
+  border: 1px solid var(--paper-line);
+  border-radius: 2px;
+  background: #fff;
+  color: var(--ink);
+}
+.mkt-login textarea { resize: vertical; }
+.mkt-login select:focus, .mkt-login textarea:focus {
+  outline: 2px solid var(--vermilion); outline-offset: 1px;
+}
+.mkt-login .mkt-btn { align-self: flex-start; }

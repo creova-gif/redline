@@ -20,6 +20,7 @@
   - [x] Partner-verifiable audit: `GET /v1/audit` — tenant-scoped event slice with recomputable digests + global head for external notarization
   - [x] Invite `due_at` enforcement: candidate submit past deadline → 409 (wall-clock at ingest; tenant path stays employer discretion)
   - [x] Employer pipeline `/pipeline`: assign → mint invite → read report → mint proof, all via server-side proxies; `GET /v1/proposals` shared-library reads + `GET /v1/reports` tenant-scoped list; assign injects key tenant when omitted
+  - [x] Feedback collection: `POST /v1/feedback` open intake (chain-attested, optional tenant binding) + `/feedback` page + keyed `GET` for ops
   - [x] Employer auth gate: `REDLINE_DASHBOARD_TOKEN` shared passphrase → 8h HttpOnly cookie via `/login`; middleware gates `/pipeline` + tenant-data proxies (deny-by-default in prod, open in dev)
   - [x] Outcome recording UI: `GET /v1/outcomes` + `/api/outcomes` proxies; pipeline hired/rejected buttons close the calibration loop visually
   - [x] Marketing site + design system: `PRODUCT.md`/`DESIGN.md` records; paper-editorial register for marketing, night-ops for app; landing `/` (demo relocated to `/demo`), `/product`, `/pricing`, `/candidates`, `/security`, `/privacy`, `/terms`

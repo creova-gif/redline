@@ -30,6 +30,7 @@ export function MktFooter() {
           redline — hire on <em>marks</em>, not résumés.
         </span>
         <div className="right">
+          <Link href="/feedback">feedback</Link>
           <Link href="/privacy">privacy</Link>
           <Link href="/terms">terms</Link>
           <a href="mailto:hello@redline.work">contact</a>

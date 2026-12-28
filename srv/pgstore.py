@@ -37,6 +37,7 @@ from src.schemas import (
 )
 from srv.auth import ApiKey
 from srv.candidate import CandidateToken
+from srv.feedback import Feedback
 from srv.store import Store, StoredState
 
 
@@ -281,6 +282,44 @@ class PostgresStore(Store):
                 " AND revoked_at IS NULL",
                 (at, token_id, assessment_id),
             ).rowcount)
+
+    def put_feedback(self, feedback: Feedback) -> None:
+        with self._conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO feedback (id, tenant_id, source, body, at)"
+                " VALUES (%s, %s, %s, %s, %s)"
+                " ON CONFLICT (id) DO NOTHING",
+                (
+                    feedback.id,
+                    feedback.tenant_id,
+                    feedback.source,
+                    feedback.body,
+                    feedback.at,
+                ),
+            )
+
+    def list_feedback(
+        self, tenant_id: str | None = None
+    ) -> tuple[Feedback, ...]:
+        with self._conn.cursor() as cur:
+            if tenant_id is None:
+                rows = cur.execute(
+                    "SELECT id, tenant_id, source, body, at"
+                    " FROM feedback ORDER BY at, id"
+                ).fetchall()
+            else:
+                rows = cur.execute(
+                    "SELECT id, tenant_id, source, body, at"
+                    " FROM feedback WHERE tenant_id = %s ORDER BY at, id",
+                    (tenant_id,),
+                ).fetchall()
+            return tuple(
+                Feedback(
+                    id=r[0], tenant_id=r[1], source=r[2],
+                    body=r[3], at=r[4],
+                )
+                for r in rows
+            )
 
     def apply_schema(self, ddl: str) -> None:
         """Apply DDL text (e.g. contents of db/schema.sql)."""
