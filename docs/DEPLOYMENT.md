@@ -13,6 +13,7 @@ pipeline, proof pages, server-side proxies).
 | `REDLINE_API_URL` | web | yes in prod | API base URL the proxies call (default `http://localhost:8321`) |
 | `REDLINE_API_KEY` | web | yes | Tenant `rlk_` key the proxies inject server-side — never ships to browsers |
 | `REDLINE_DEMO_LICENSE` | web | for proof mint | License enabling `POST /api/share` (`Feature.PROOF_OF_WORK_PAGES`) |
+| `REDLINE_DASHBOARD_TOKEN` | web | yes in prod | Shared passphrase gating `/pipeline` + tenant-data proxies (`/api/assessments`, `/api/reports`, `/api/proposals`, `/api/share`) — exchanged at `/login` for an 8h HttpOnly cookie. Unset in production = permanently locked out (deny-by-default); unset in dev = open |
 | `REDLINE_TEST_DSN` | tests | for live-PG suite | Enables `test_pg_integration` |
 
 Secrets live only in the environment. API keys and invite tokens are

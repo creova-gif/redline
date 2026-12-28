@@ -23,7 +23,9 @@ cd web
 REDLINE_API_URL=http://localhost:8321 \
 REDLINE_API_KEY=rlk_demo_tenant_key \
 REDLINE_DEMO_LICENSE=<license from srv/mint_license.py> \
+REDLINE_DASHBOARD_TOKEN=demo-pass \
 npm run dev
+# open /pipeline → redirects to /login → enter the passphrase
 ```
 
 Dev shortcut (memory store, keys printed at boot — run unbuffered):

@@ -13,9 +13,16 @@ export async function GET(
   { params }: { params: Promise<{ token: string }> },
 ) {
   const { token } = await params;
-  const res = await fetch(`${API}/v1/invite/${token}`, {
-    cache: "no-store",
-  });
-  const payload = await res.json();
-  return NextResponse.json(payload, { status: res.status });
+  try {
+    const res = await fetch(`${API}/v1/invite/${token}`, {
+      cache: "no-store",
+    });
+    const payload = await res.json();
+    return NextResponse.json(payload, { status: res.status });
+  } catch {
+    return NextResponse.json(
+      { error: "invite service unavailable" },
+      { status: 502 },
+    );
+  }
 }
