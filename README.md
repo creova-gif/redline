@@ -1,5 +1,9 @@
 # Redline — 'Edit-a-Flawed-Proposal' Work-Sample Hiring Engine
 
+[![CI](https://github.com/creova-gif/redline/actions/workflows/ci.yml/badge.svg)](https://github.com/creova-gif/redline/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/creova-gif/redline)](https://github.com/creova-gif/redline/releases)
+[![Install](https://img.shields.io/badge/install-./install.sh-e0442e)](docs/INSTALL.md)
+
 **Slug:** `redline`  
 **Cluster:** Science, Commerce, Entertainment, Voice & Hiring  
 **a16z Big Ideas 2027:** #30 (Specialists get an edge), #35 (Managers recruit in public), #36 (The interview is an edit)  

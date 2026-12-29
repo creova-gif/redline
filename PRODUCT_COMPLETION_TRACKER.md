@@ -25,7 +25,7 @@ _Last updated: working tree (installable product + org management)._
 | Performance | **Pass (measured)** | Baseline recorded in `docs/OPERATIONS.md`: all routes sub-16ms p99 (memory store, 60 req/route). PG path to re-baseline at deploy. |
 | Accessibility | **Pass (WCAG AA pass)** | Full audit: all text ≥4.5:1 (deep-variant tokens for paper, `--vermilion-night` on night); form labels + `aria-label`s on ops toolbars; `role="alert"`/`role="status"` live regions; skip link; global `:focus-visible`; `prefers-reduced-motion`. |
 | Repository | **Pass** | README, AGENTS/CLAUDE, ADRs, `.env.example`, issue + PR templates, CHANGELOG. |
-| GitHub — reviewable PRs | **Blocked (external)** | No git remote configured. All work lands on local `main`. `docs/PR_REVIEW_LOG.md` records this; unblocks when a remote + reviewers exist. |
+| GitHub — reviewable PRs | **Pass (remote live)** | `creova-gif/redline` private repo; `main` pushed, `v0.1.0` tag + release, description + 10 topics, README badges. PR flow unblocked; human reviewers still a people problem. |
 | Deployment | **Blocked (external)** | `docs/DEPLOYMENT.md` + `docs/OPERATIONS.md` ready; no authorized target environment yet. Local Docker install verified end-to-end (`install.sh` → healthy stack → full employer+candidate loop). |
 | Early traction readiness | **Pass (codeable part)** | `/demo` live flow, seeded demo (`db/seed_demo.sql`), `/feedback` intake, demo runbook. Real pilot = M3 external gate. |
 | Installable product | **Pass (verified)** | `install.sh` one-command install (Docker + native modes): secrets, builds, DB password reconcile, tenant provision, self-hosted license, library seed, health checks. `bin/redline` start/stop/status/logs. Verified end-to-end on this host — fresh-install self-serve loop works: seeded library + `POST /v1/roles|/v1/candidates` + pipeline pickers → assign → invite → candidate page. `docs/INSTALL.md`, `docs/USER_GUIDE.md`. |
@@ -41,8 +41,9 @@ _Last updated: working tree (installable product + org management)._
 
 ## External blockers
 
-- **Git remote** — none configured; push/PR flow can't execute.
-  Ask: provide a GitHub remote (or `gh repo create` authorization).
+- **Actions billing** — `creova-gif` account has a payment/spending-
+  limit block; private-repo CI jobs never start (all 3 runs failed at
+  queue). Fix in GitHub Settings → Billing, or flip repo public.
 - **Deployment target** — runbook is ready; needs an authorized
   environment (host, DSN, secrets) to execute Gate D for real.
 - **M3 pilot** — real design-partner usage + held-out eval; not a
