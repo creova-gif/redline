@@ -1,5 +1,10 @@
 # Deployment runbook — redline
 
+For a self-hosted install on a single host, `install.sh` (see
+`docs/INSTALL.md`) automates everything below: compose stack, secrets,
+provisioning, license, library seed. This runbook is the manual path —
+staging/prod hosts, existing Postgres, custom orchestration.
+
 Two processes: the **API** (`srv`, Python stdlib + optional psycopg)
 and the **web** tier (Next.js — marketing site, candidate invite page,
 pipeline, proof pages, server-side proxies).

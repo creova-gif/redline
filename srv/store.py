@@ -18,7 +18,15 @@ from typing import NamedTuple, Protocol
 
 from ee.calibration import Outcome
 from src.audit import AuditEvent
-from src.schemas import Assessment, FlawedProposal, ScoreReport, Submission
+from src.schemas import (
+    Assessment,
+    Candidate,
+    FlawedProposal,
+    Role,
+    ScoreReport,
+    Submission,
+    Tenant,
+)
 from srv.auth import ApiKey
 from srv.candidate import CandidateToken
 from srv.feedback import Feedback
@@ -77,6 +85,18 @@ class Store(Protocol):
         False if no active token matched."""
         ...
 
+    def put_tenant(self, tenant: Tenant) -> None: ...
+
+    def put_role(self, role: Role) -> None: ...
+
+    def list_roles(self, tenant_id: str) -> tuple[Role, ...]: ...
+
+    def put_candidate(self, candidate: Candidate) -> None: ...
+
+    def list_candidates(
+        self, tenant_id: str
+    ) -> tuple[Candidate, ...]: ...
+
     def put_feedback(self, feedback: Feedback) -> None: ...
 
     def list_feedback(
@@ -108,6 +128,11 @@ class MemoryStore:
         self.candidate_tokens: dict[str, CandidateToken] = {}
         # ordered append — feedback rows are read in receipt order
         self.feedback: list[Feedback] = []
+        # org provisioning data — no FK enforcement in memory, but the
+        # same write/read surface so dev mode mirrors the PG path
+        self.tenants: dict[str, Tenant] = {}
+        self.roles: dict[str, Role] = {}
+        self.candidates: dict[str, Candidate] = {}
 
     def put_proposal(self, proposal: FlawedProposal) -> None:
         self.proposals[proposal.id] = proposal
@@ -165,6 +190,27 @@ class MemoryStore:
                 self.candidate_tokens[h] = replace(t, revoked_at=at)
                 return True
         return False
+
+    def put_tenant(self, tenant: Tenant) -> None:
+        self.tenants[tenant.id] = tenant
+
+    def put_role(self, role: Role) -> None:
+        self.roles[role.id] = role
+
+    def list_roles(self, tenant_id: str) -> tuple[Role, ...]:
+        return tuple(
+            r for r in self.roles.values() if r.tenant_id == tenant_id
+        )
+
+    def put_candidate(self, candidate: Candidate) -> None:
+        self.candidates[candidate.id] = candidate
+
+    def list_candidates(
+        self, tenant_id: str
+    ) -> tuple[Candidate, ...]:
+        return tuple(
+            c for c in self.candidates.values() if c.tenant_id == tenant_id
+        )
 
     def put_feedback(self, feedback: Feedback) -> None:
         self.feedback.append(feedback)

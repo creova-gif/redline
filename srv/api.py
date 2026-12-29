@@ -27,8 +27,17 @@ from ee.license import (
     verify_license,
 )
 from src.audit import GENESIS_DIGEST, AuditEvent
-from src.engine import Engine, EngineError
-from src.schemas import ResultTag, SchemaError, Submission, from_dict, to_dict
+from src.engine import Engine, EngineError, stable_id
+from src.schemas import (
+    Candidate,
+    Domain,
+    ResultTag,
+    Role,
+    SchemaError,
+    Submission,
+    from_dict,
+    to_dict,
+)
 from srv.auth import (
     PLATFORM_SCOPE,
     TENANT_SCOPE,
@@ -166,6 +175,56 @@ class _App:
             self.engine.assessments[sub_in.assessment_id]
         )
         return report
+
+    def create_role(
+        self, body: dict[str, Any], actor: str, tenant: str
+    ) -> Role:
+        for k in ("title", "domain"):
+            if k not in body:
+                raise ApiError(400, f"missing field {k}")
+        at = str(body.get("at", "")) or datetime.now(UTC).isoformat()
+        slug = str(body.get("public_slug") or "").strip() or _slugify(
+            str(body["title"])
+        )
+        try:
+            role = Role(
+                id=str(
+                    body.get("id")
+                    or stable_id("role", tenant, str(body["title"]), at)
+                ),
+                tenant_id=tenant,
+                title=str(body["title"]),
+                domain=Domain(str(body["domain"])),
+                public_slug=slug,
+            )
+        except (SchemaError, ValueError) as e:
+            raise ApiError(400, f"invalid role: {e}") from e
+        self.store.put_role(role)
+        return role
+
+    def create_candidate(
+        self, body: dict[str, Any], actor: str, tenant: str
+    ) -> Candidate:
+        for k in ("external_ref", "display_name"):
+            if k not in body:
+                raise ApiError(400, f"missing field {k}")
+        at = str(body.get("at", "")) or datetime.now(UTC).isoformat()
+        try:
+            candidate = Candidate(
+                id=str(
+                    body.get("id")
+                    or stable_id(
+                        "cand", tenant, str(body["external_ref"]), at
+                    )
+                ),
+                tenant_id=tenant,
+                external_ref=str(body["external_ref"]),
+                display_name=str(body["display_name"]),
+            )
+        except (SchemaError, ValueError) as e:
+            raise ApiError(400, f"invalid candidate: {e}") from e
+        self.store.put_candidate(candidate)
+        return candidate
 
     def _require_feature(
         self, license_token: str, feature: Feature, now: str
@@ -520,6 +579,14 @@ class _App:
         }
 
 
+def _slugify(text: str) -> str:
+    slug = "".join(
+        c.lower() if c.isalnum() else "-" for c in text.strip()
+    )
+    slug = "-".join(part for part in slug.split("-") if part)
+    return slug or "role"
+
+
 def _typed(doc: dict[str, Any], type_name: str):
     try:
         obj = from_dict(doc)
@@ -692,6 +759,22 @@ def _routes(
         return 200, app.calibration(query, license_token, now, tenant)
     if method == "GET" and path == "/v1/audit":
         return 200, app.audit_verify(tenant)
+    if method == "GET" and path == "/v1/roles":
+        return 200, {
+            "roles": [to_dict(r) for r in app.store.list_roles(tenant)]
+        }
+    if method == "POST" and path == "/v1/roles":
+        assert body is not None
+        return 201, to_dict(app.create_role(body, actor, tenant))
+    if method == "GET" and path == "/v1/candidates":
+        return 200, {
+            "candidates": [
+                to_dict(c) for c in app.store.list_candidates(tenant)
+            ]
+        }
+    if method == "POST" and path == "/v1/candidates":
+        assert body is not None
+        return 201, to_dict(app.create_candidate(body, actor, tenant))
     if method == "POST" and path == "/v1/assessments":
         assert body is not None
         return 201, to_dict(app.assign(body, actor, tenant))

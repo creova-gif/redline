@@ -18,6 +18,7 @@ from src.audit import AuditEvent
 from src.schemas import (
     Assessment,
     AssessmentStatus,
+    Candidate,
     Comment,
     Domain,
     Edit,
@@ -26,6 +27,7 @@ from src.schemas import (
     FlawKind,
     PlantedFlaw,
     ResultTag,
+    Role,
     RubricDimension,
     RubricScore,
     ScoreReport,
@@ -34,6 +36,7 @@ from src.schemas import (
     Submission,
     TelemetryEvent,
     TelemetryKind,
+    Tenant,
 )
 from srv.auth import ApiKey
 from srv.candidate import CandidateToken
@@ -68,7 +71,7 @@ class PostgresStore(Store):
                 " (id, proposal_id, ordinal, kind, severity, anchor_start,"
                 "  anchor_end, description, ground_truth_fix)"
                 " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)"
-                " ON CONFLICT (id) DO NOTHING",
+                " ON CONFLICT (proposal_id, id) DO NOTHING",
                 [
                     (f.id, p.id, i, f.kind.value, f.severity.value,
                      f.anchor.start, f.anchor.end, f.description,
@@ -282,6 +285,65 @@ class PostgresStore(Store):
                 " AND revoked_at IS NULL",
                 (at, token_id, assessment_id),
             ).rowcount)
+
+    def put_tenant(self, tenant: Tenant) -> None:
+        with self._conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO tenants (id, slug, display_name, created_at)"
+                " VALUES (%s, %s, %s, %s) ON CONFLICT (id) DO NOTHING",
+                (tenant.id, tenant.slug, tenant.display_name,
+                 tenant.created_at),
+            )
+
+    def put_role(self, role: Role) -> None:
+        with self._conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO roles (id, tenant_id, title, domain, public_slug)"
+                " VALUES (%s, %s, %s, %s, %s) ON CONFLICT (id) DO NOTHING",
+                (role.id, role.tenant_id, role.title, role.domain.value,
+                 role.public_slug),
+            )
+
+    def list_roles(self, tenant_id: str) -> tuple[Role, ...]:
+        with self._conn.cursor() as cur:
+            return tuple(
+                Role(
+                    id=r[0], tenant_id=r[1], title=r[2],
+                    domain=Domain(r[3]), public_slug=r[4],
+                )
+                for r in cur.execute(
+                    "SELECT id, tenant_id, title, domain, public_slug"
+                    " FROM roles WHERE tenant_id = %s ORDER BY title",
+                    (tenant_id,),
+                ).fetchall()
+            )
+
+    def put_candidate(self, candidate: Candidate) -> None:
+        with self._conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO candidates (id, tenant_id, external_ref,"
+                " display_name) VALUES (%s, %s, %s, %s)"
+                " ON CONFLICT (id) DO NOTHING",
+                (candidate.id, candidate.tenant_id, candidate.external_ref,
+                 candidate.display_name),
+            )
+
+    def list_candidates(
+        self, tenant_id: str
+    ) -> tuple[Candidate, ...]:
+        with self._conn.cursor() as cur:
+            return tuple(
+                Candidate(
+                    id=r[0], tenant_id=r[1], external_ref=r[2],
+                    display_name=r[3],
+                )
+                for r in cur.execute(
+                    "SELECT id, tenant_id, external_ref, display_name"
+                    " FROM candidates WHERE tenant_id = %s"
+                    " ORDER BY display_name",
+                    (tenant_id,),
+                ).fetchall()
+            )
 
     def put_feedback(self, feedback: Feedback) -> None:
         with self._conn.cursor() as cur:

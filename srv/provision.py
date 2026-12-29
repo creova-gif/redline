@@ -14,6 +14,9 @@ Usage:
 import argparse
 import os
 from datetime import UTC, datetime
+from pathlib import Path
+
+from src.schemas import Tenant
 
 
 def main() -> None:
@@ -35,6 +38,11 @@ def main() -> None:
         metavar="KEY_ID",
         help="revoke an existing key by id instead of minting",
     )
+    parser.add_argument(
+        "--init-db",
+        action="store_true",
+        help="apply db/schema.sql (idempotent) before provisioning",
+    )
     args = parser.parse_args()
     if not args.dsn:
         parser.error("--dsn or REDLINE_DSN is required")
@@ -44,6 +52,11 @@ def main() -> None:
     from srv.pgstore import connect
 
     store = connect(args.dsn)
+    if args.init_db:
+        schema = (
+            Path(__file__).resolve().parent.parent / "db" / "schema.sql"
+        )
+        store.apply_schema(schema.read_text())
 
     if args.revoke:
         ok = store.revoke_api_key(
@@ -55,6 +68,20 @@ def main() -> None:
 
     if args.scope == "tenant" and not args.tenant:
         parser.error("--tenant is required for tenant-scope keys")
+
+    if args.scope == "tenant":
+        # the api_keys FK needs the org row — create it idempotently
+        slug = "".join(
+            c.lower() if c.isalnum() else "-" for c in args.tenant
+        ).strip("-")
+        store.put_tenant(
+            Tenant(
+                id=args.tenant,
+                slug=slug or args.tenant,
+                display_name=args.tenant,
+                created_at=datetime.now(UTC).isoformat(),
+            )
+        )
 
     plaintext, key = mint_api_key(
         tenant_id=args.tenant or "",

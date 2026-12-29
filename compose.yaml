@@ -1,17 +1,22 @@
-# Local pilot Postgres for redline (M2->M3).
+# redline — self-hosted install (the "product" compose file).
+#
+# Install:  ./install.sh        (generates .env, provisions keys, starts the stack)
+# By hand:  cp .env.example .env → fill values →
+#           docker compose run --rm provision        (mints your API key)
+#           docker compose up -d
+#
+# Dev-only quickstart (no install.sh): the inline defaults below let
 #   docker compose up -d db
-#   psql -f db/seed_demo.sql "postgresql://redline:redline@localhost:5433/redline"
-#   python -m srv.run_pg --dsn "postgresql://redline:redline@localhost:5433/redline" --init-db
-# Credentials here are local-dev only — never for deployed environments.
+# work exactly as before — seeded credentials are local-dev only.
 services:
   db:
     image: postgres:16
     environment:
       POSTGRES_USER: redline
-      POSTGRES_PASSWORD: redline
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-redline}
       POSTGRES_DB: redline
     ports:
-      - "5433:5432"
+      - "127.0.0.1:${PG_PORT:-5433}:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U redline -d redline"]
       interval: 5s
@@ -19,6 +24,64 @@ services:
       retries: 10
     volumes:
       - redline-pg:/var/lib/postgresql/data
+
+  api:
+    build:
+      context: .
+      target: runtime
+    command:
+      - python3
+      - -m
+      - srv.run_pg
+      - --dsn
+      - postgresql://redline:${POSTGRES_PASSWORD:-redline}@db:5432/redline
+      - --init-db
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8321"
+    environment:
+      REDLINE_API_SECRET: ${REDLINE_API_SECRET:-dev-secret}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${API_PORT:-8321}:8321"
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ./web
+    environment:
+      REDLINE_API_URL: http://api:8321
+      REDLINE_API_KEY: ${REDLINE_API_KEY:-}
+      REDLINE_API_SECRET: ${REDLINE_API_SECRET:-dev-secret}
+      REDLINE_DASHBOARD_TOKEN: ${REDLINE_DASHBOARD_TOKEN:-}
+      REDLINE_DEMO_LICENSE: ${REDLINE_DEMO_LICENSE:-}
+      REDLINE_SITE_URL: ${REDLINE_SITE_URL:-http://localhost:3000}
+    depends_on:
+      - api
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3000}:3000"
+    restart: unless-stopped
+
+  # One-shot CLI container — provisions keys, mints licenses, revokes,
+  # runs admin tasks against the live database. Never runs as part of
+  # `up`; invoked by install.sh or by hand, e.g.:
+  #   docker compose run --rm cli -m srv.provision --init-db --tenant main
+  #   docker compose run --rm cli -m srv.mint_license ...
+  cli:
+    build:
+      context: .
+      target: runtime
+    profiles: ["tools"]
+    entrypoint: ["python3"]
+    environment:
+      REDLINE_DSN: postgresql://redline:${POSTGRES_PASSWORD:-redline}@db:5432/redline
+      REDLINE_API_SECRET: ${REDLINE_API_SECRET:-dev-secret}
+    depends_on:
+      db:
+        condition: service_healthy
 
 volumes:
   redline-pg:

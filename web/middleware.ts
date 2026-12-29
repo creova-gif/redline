@@ -16,6 +16,8 @@ const PROTECTED = [
   "/api/assessments",
   "/api/reports",
   "/api/proposals",
+  "/api/roles",
+  "/api/candidates",
   "/api/share",
   "/api/outcomes",
 ];
@@ -72,6 +74,8 @@ export const config = {
     "/api/assessments/:path*",
     "/api/reports/:path*",
     "/api/proposals/:path*",
+    "/api/roles/:path*",
+    "/api/candidates/:path*",
     "/api/share/:path*",
     "/api/outcomes/:path*",
   ],

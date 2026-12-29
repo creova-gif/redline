@@ -9,6 +9,9 @@ description = "Redline — Edit-a-Flawed-Proposal Work-Sample Hiring Engine"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "LicenseRef-Proprietary" }
+# psycopg is the Postgres driver — the production store. srv.api stays
+# stdlib-pure (memory path) because pgstore only imports it on use.
+dependencies = ["psycopg[binary]>=3.2"]
 authors = [{ name = "Justin Mafie" }]
 
 [project.optional-dependencies]

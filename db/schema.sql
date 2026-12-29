@@ -41,8 +41,9 @@ CREATE TABLE IF NOT EXISTS flawed_proposals (
 );
 
 CREATE TABLE IF NOT EXISTS planted_flaws (
-    id                text PRIMARY KEY,
+    id                text NOT NULL,
     proposal_id       text NOT NULL REFERENCES flawed_proposals(id) ON DELETE CASCADE,
+    PRIMARY KEY (proposal_id, id),
     ordinal           integer NOT NULL,
     kind              text NOT NULL,
     severity          text NOT NULL,

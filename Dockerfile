@@ -8,6 +8,7 @@ COPY benchmarks/ ./benchmarks/
 COPY evals/ ./evals/
 COPY ee/ ./ee/
 COPY srv/ ./srv/
+COPY db/ ./db/
 
 FROM base AS test
 COPY tests/ ./tests/
@@ -27,5 +28,5 @@ RUN python3 -m benchmarks.run && python3 -m evals.run && \
     python3 -m pytest tests/ -q
 
 FROM base AS runtime
-RUN pip install --no-cache-dir --no-deps -e .
-CMD ["python3", "-c", "import src.core; print('redline: ready')"]
+RUN pip install --no-cache-dir -e .
+CMD ["python3", "-m", "srv.run_pg", "--init-db"]

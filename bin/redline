@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# redline — app control for an installed instance.
+#
+#   redline start      start the app (docker or native, as installed)
+#   redline stop       stop it
+#   redline restart    restart it
+#   redline status     service + health status
+#   redline logs       tail logs (add a service: logs api|web)
+#   redline update     pull latest code, rebuild, restart
+#   redline uninstall  stop and remove containers (keeps .env; --data also wipes the DB)
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+MODE="$(cat .redline/mode 2>/dev/null || echo auto)"
+ENV() { grep "^$1=" .env 2>/dev/null | head -1 | cut -d= -f2-; }
+RUN=.redline/run
+
+have_docker() { [ "$MODE" = docker ] || { [ "$MODE" = auto ] && command -v docker >/dev/null && docker compose ps -q 2>/dev/null | grep -q .; }; }
+
+start_docker() { docker compose up -d; }
+stop_docker()  { docker compose stop; }
+
+start_native() {
+  mkdir -p "$RUN"
+  local dsn key secret
+  dsn="$(ENV REDLINE_DSN)"; [ -n "$dsn" ] || { echo "REDLINE_DSN missing in .env" >&2; exit 1; }
+  secret="$(ENV REDLINE_API_SECRET)"
+  if [ ! -f "$RUN/api.pid" ] || ! kill -0 "$(cat "$RUN/api.pid")" 2>/dev/null; then
+    nohup ./.venv/bin/python -m srv.run_pg --dsn "$dsn" --init-db \
+      --host 127.0.0.1 --port 8321 --secret "$secret" \
+      > .redline/api.log 2>&1 & echo $! > "$RUN/api.pid"
+  fi
+  if [ ! -f "$RUN/web.pid" ] || ! kill -0 "$(cat "$RUN/web.pid")" 2>/dev/null; then
+    (cd web && nohup env \
+      REDLINE_API_URL="http://127.0.0.1:8321" \
+      REDLINE_API_KEY="$(ENV REDLINE_API_KEY)" \
+      REDLINE_API_SECRET="$secret" \
+      REDLINE_DASHBOARD_TOKEN="$(ENV REDLINE_DASHBOARD_TOKEN)" \
+      REDLINE_DEMO_LICENSE="$(ENV REDLINE_DEMO_LICENSE)" \
+      REDLINE_SITE_URL="$(ENV REDLINE_SITE_URL)" \
+      npm start > ../.redline/web.log 2>&1 & echo $! > "../$RUN/web.pid")
+  fi
+  echo "started — http://localhost:3000"
+}
+
+stop_native() {
+  for svc in api web; do
+    if [ -f "$RUN/$svc.pid" ] && kill -0 "$(cat "$RUN/$svc.pid")" 2>/dev/null; then
+      kill "$(cat "$RUN/$svc.pid")" || true
+    fi
+    rm -f "$RUN/$svc.pid"
+  done
+  echo "stopped"
+}
+
+status_native() {
+  for svc in api web; do
+    if [ -f "$RUN/$svc.pid" ] && kill -0 "$(cat "$RUN/$svc.pid")" 2>/dev/null; then
+      echo "$svc    running (pid $(cat "$RUN/$svc.pid"))"
+    else
+      echo "$svc    stopped"
+    fi
+  done
+  curl -fs http://localhost:8321/healthz >/dev/null 2>&1 && echo "api     healthy" || true
+  curl -fs http://localhost:3000 >/dev/null 2>&1 && echo "web     healthy" || true
+}
+
+logs_native() { tail -f ".redline/${1:-api}.log"; }
+
+CMD="${1:-help}"
+case "$CMD" in
+  start)
+    if have_docker; then start_docker; else start_native; fi ;;
+  stop)
+    if have_docker; then stop_docker; else stop_native; fi ;;
+  restart)
+    "$0" stop && "$0" start ;;
+  status)
+    if have_docker; then docker compose ps; else status_native; fi ;;
+  logs)
+    if have_docker; then docker compose logs -f "${2:-}"; else logs_native "${2:-}"; fi ;;
+  update)
+    git pull --ff-only && if have_docker; then docker compose build && docker compose up -d; else ./install.sh --native; fi ;;
+  uninstall)
+    shift
+    if have_docker; then
+      if [ "${1:-}" = "--data" ]; then docker compose down -v; else docker compose down; fi
+      echo "containers removed — .env kept; add --data to also wipe the database"
+    else
+      stop_native
+      echo "native processes stopped — .env and .venv kept"
+    fi ;;
+  *)
+    sed -n '2,12p' "$0" ;;
+esac

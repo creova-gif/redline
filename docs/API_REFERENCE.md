@@ -31,6 +31,10 @@ keys administer shared resources but cannot read tenant data. Invite
 
 | Method & path | Returns | Notes |
 |---|---|---|
+| `POST /v1/roles` | `201 Role` | create a hiring role (`title`, `domain`, optional `public_slug`); id minted server-side |
+| `GET /v1/roles` | `200 {roles[]}` | tenant-scoped list |
+| `POST /v1/candidates` | `201 Candidate` | register a candidate (`display_name`, `external_ref`); id minted server-side |
+| `GET /v1/candidates` | `200 {candidates[]}` | tenant-scoped list |
 | `POST /v1/assessments` | `201 Assessment` | assign proposal→candidate; `tenant_id` injected from key if omitted |
 | `GET /v1/assessments` | `200 {assessments[]}` | tenant-scoped list |
 | `GET /v1/assessments/{id}` | `200 Assessment` | 404 if not yours |
@@ -59,7 +63,8 @@ keys administer shared resources but cannot read tenant data. Invite
 The `web/app/api/*` proxies inject `X-Api-Key` server-side so the
 browser holds no credential. Dashboard-gated proxies
 (`REDLINE_DASHBOARD_TOKEN` cookie): `/api/assessments`,
-`/api/reports`, `/api/proposals`, `/api/share`, `/api/outcomes`.
+`/api/reports`, `/api/proposals`, `/api/share`, `/api/outcomes`,
+`/api/roles`, `/api/candidates`.
 Open proxies: `/api/invite/*`, `/api/submissions`, `/api/feedback`,
 `/api/auth`.
 

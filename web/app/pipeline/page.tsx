@@ -3,8 +3,11 @@
 import { useCallback, useEffect, useState } from "react";
 import type {
   Assessment,
+  Candidate,
+  Domain,
   FlawedProposal,
   Outcome,
+  Role,
   ScoreReport,
 } from "@/lib/schema";
 
@@ -18,6 +21,11 @@ export default function Pipeline() {
   const [assessments, setAssessments] = useState<Assessment[]>([]);
   const [reports, setReports] = useState<ScoreReport[]>([]);
   const [proposals, setProposals] = useState<FlawedProposal[]>([]);
+  const [roles, setRoles] = useState<Role[]>([]);
+  const [candidates, setCandidates] = useState<Candidate[]>([]);
+  const [newRole, setNewRole] = useState({ title: "", domain: "ops" });
+  const [newCand, setNewCand] = useState({ name: "", ref: "" });
+  const [adding, setAdding] = useState<"" | "role" | "candidate">("");
   const [err, setErr] = useState("");
   const [invites, setInvites] = useState<
     Record<string, { path: string; tokenId: string; revoked?: boolean }>
@@ -34,16 +42,20 @@ export default function Pipeline() {
   const [busy, setBusy] = useState(false);
 
   const refresh = useCallback(async () => {
-    const [a, r, p, o] = await Promise.all([
+    const [a, r, p, o, ro, c] = await Promise.all([
       fetch("/api/assessments").then((x) => x.json()),
       fetch("/api/reports").then((x) => x.json()),
       fetch("/api/proposals").then((x) => x.json()),
       fetch("/api/outcomes").then((x) => x.json()),
+      fetch("/api/roles").then((x) => x.json()),
+      fetch("/api/candidates").then((x) => x.json()),
     ]);
     if (a.error) setErr(a.error);
     else setAssessments(a.assessments ?? []);
     if (r.reports) setReports(r.reports);
     if (p.proposals) setProposals(p.proposals);
+    if (ro.roles) setRoles(ro.roles);
+    if (c.candidates) setCandidates(c.candidates);
     if (o.outcomes) {
       setOutcomes(
         Object.fromEntries(
@@ -64,6 +76,10 @@ export default function Pipeline() {
     reports.find((r) => r.assessment_id === aid);
   const titleFor = (pid: string) =>
     proposals.find((p) => p.id === pid)?.title ?? pid;
+  const candFor = (cid: string) =>
+    candidates.find((c) => c.id === cid)?.display_name ?? cid;
+  const roleFor = (rid: string) =>
+    roles.find((r) => r.id === rid)?.title ?? rid;
 
   const mintInvite = async (aid: string) => {
     setErr("");
@@ -127,6 +143,45 @@ export default function Pipeline() {
     setOutcomes((m) => ({ ...m, [aid]: decision }));
   };
 
+  const addRole = async () => {
+    setErr("");
+    const res = await fetch("/api/roles", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(newRole),
+    });
+    const doc = await res.json();
+    if (!res.ok) {
+      setErr(doc.error ?? `role error ${res.status}`);
+      return;
+    }
+    setRoles((rs) => [...rs, doc as Role]);
+    setForm((f) => ({ ...f, role_id: doc.id }));
+    setNewRole({ title: "", domain: "ops" });
+    setAdding("");
+  };
+
+  const addCandidate = async () => {
+    setErr("");
+    const res = await fetch("/api/candidates", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        display_name: newCand.name,
+        external_ref: newCand.ref,
+      }),
+    });
+    const doc = await res.json();
+    if (!res.ok) {
+      setErr(doc.error ?? `candidate error ${res.status}`);
+      return;
+    }
+    setCandidates((cs) => [...cs, doc as Candidate]);
+    setForm((f) => ({ ...f, candidate_id: doc.id }));
+    setNewCand({ name: "", ref: "" });
+    setAdding("");
+  };
+
   const assign = async () => {
     setBusy(true);
     setErr("");
@@ -166,22 +221,40 @@ export default function Pipeline() {
       <section className="ops">
         <h2>assign</h2>
         <div className="toolbar">
-          <input
-            aria-label="candidate id"
-            placeholder="candidate id"
+          <select
+            aria-label="candidate"
             value={form.candidate_id}
             onChange={(e) =>
               setForm((f) => ({ ...f, candidate_id: e.target.value }))
             }
-          />
-          <input
-            aria-label="role id"
-            placeholder="role id"
+          >
+            <option value="">pick a candidate…</option>
+            {candidates.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.display_name} ({c.external_ref})
+              </option>
+            ))}
+          </select>
+          <button onClick={() => setAdding(adding === "candidate" ? "" : "candidate")}>
+            + candidate
+          </button>
+          <select
+            aria-label="role"
             value={form.role_id}
             onChange={(e) =>
               setForm((f) => ({ ...f, role_id: e.target.value }))
             }
-          />
+          >
+            <option value="">pick a role…</option>
+            {roles.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.title} ({r.domain})
+              </option>
+            ))}
+          </select>
+          <button onClick={() => setAdding(adding === "role" ? "" : "role")}>
+            + role
+          </button>
           <select
             aria-label="flawed proposal"
             value={form.proposal_id}
@@ -219,6 +292,77 @@ export default function Pipeline() {
             Assign
           </button>
         </div>
+        {adding === "candidate" && (
+          <div className="toolbar" style={{ marginTop: "0.4rem" }}>
+            <input
+              aria-label="candidate name"
+              placeholder="display name"
+              value={newCand.name}
+              onChange={(e) =>
+                setNewCand((c) => ({ ...c, name: e.target.value }))
+              }
+            />
+            <input
+              aria-label="candidate external reference"
+              placeholder="ATS ref / email"
+              value={newCand.ref}
+              onChange={(e) =>
+                setNewCand((c) => ({ ...c, ref: e.target.value }))
+              }
+            />
+            <button
+              className="primary"
+              onClick={addCandidate}
+              disabled={!newCand.name || !newCand.ref}
+            >
+              Add candidate
+            </button>
+          </div>
+        )}
+        {adding === "role" && (
+          <div className="toolbar" style={{ marginTop: "0.4rem" }}>
+            <input
+              aria-label="role title"
+              placeholder="role title"
+              value={newRole.title}
+              onChange={(e) =>
+                setNewRole((r) => ({ ...r, title: e.target.value }))
+              }
+            />
+            <select
+              aria-label="role domain"
+              value={newRole.domain}
+              onChange={(e) =>
+                setNewRole((r) => ({
+                  ...r,
+                  domain: e.target.value as Domain,
+                }))
+              }
+            >
+              {(
+                [
+                  "ops",
+                  "freight",
+                  "finance",
+                  "compliance",
+                  "healthcare_ops",
+                  "generic",
+                ] as Domain[]
+              ).map((d) => (
+                <option key={d} value={d}>
+                  {d}
+                </option>
+              ))}
+            </select>
+            <button
+              className="primary"
+              onClick={addRole}
+              disabled={!newRole.title}
+            >
+              Add role
+            </button>
+          </div>
+        )}
       </section>
 
       <section className="ops">
@@ -227,8 +371,8 @@ export default function Pipeline() {
           const rep = reportFor(a.id);
           return (
             <div className="op" key={a.id}>
-              <span className="tag">{a.status}</span> {a.candidate_id} ·{" "}
-              {a.role_id} · {titleFor(a.proposal_id)} · due {a.due_at}
+              <span className="tag">{a.status}</span> {candFor(a.candidate_id)} ·{" "}
+              {roleFor(a.role_id)} · {titleFor(a.proposal_id)} · due {a.due_at}
               {rep && (
                 <>
                   {" "}

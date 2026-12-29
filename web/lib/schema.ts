@@ -161,3 +161,18 @@ export interface Outcome {
   decision: "hired" | "rejected";
   at: string;
 }
+
+export interface Role {
+  id: string;
+  tenant_id: string;
+  title: string;
+  domain: Domain;
+  public_slug: string;
+}
+
+export interface Candidate {
+  id: string;
+  tenant_id: string;
+  external_ref: string;
+  display_name: string;
+}

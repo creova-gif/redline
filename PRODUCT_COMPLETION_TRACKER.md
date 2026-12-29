@@ -5,13 +5,13 @@ Baseline for the master completion directive. Status reflects what is
 `TASKS.md` and `docs/strategy/moat_register.yaml`; this tracker mirrors
 the directive's release gates.
 
-_Last updated: commit `ef31c32` (feedback intake)._
+_Last updated: working tree (installable product + org management)._
 
 ## Release gates
 
 | Gate | Status | Evidence |
 |---|---|---|
-| Product — core value prop + journeys | **Pass** | Full loop verified live: assign → mint invite → candidate marks → deadline-enforced submit → score → outcome → calibration → proof page. `docs/DEMO.md` walkthrough. |
+| Product — core value prop + journeys | **Pass** | Full loop verified live on the Docker install + real Postgres: role → candidate → assign → mint invite → candidate marks → deadline-enforced submit → score → outcome → calibration → proof page. `docs/DEMO.md` walkthrough. |
 | Architecture — documented, maintainable | **Pass** | `docs/ARCHITECTURE.md`, `docs/SYSTEM_DESIGN.md`, ADR-002…013. |
 | Backend — real business logic | **Pass** | `srv/` engine + HTTP API; no mock responses in production paths. Deterministic replay is the integrity property (ADR-003/009). |
 | Database — persistence, isolation | **Pass** | `db/schema.sql` (17 tables), `srv/pgstore.py` parity-tested against `srv/store.py` (`tests/test_db_schema.py`, `test_pgstore.py`, `test_pg_integration.py`). Tenant column on every scoped table. |
@@ -21,13 +21,14 @@ _Last updated: commit `ef31c32` (feedback intake)._
 | Paper Design alignment | **Pass** | Paper kit `01MATD4FD7S92FQ2HMCPD279TK` implemented and recorded in `DESIGN.md`. |
 | Marketing site | **Pass** | `/` `/product` `/pricing` `/candidates` `/security` `/privacy` `/terms` `/demo` `/feedback` — no invented claims; `/security` describes only shipped controls. |
 | Security | **Pass** | `SECURITY.md`, `docs/THREAT_MODEL.md` + `test_threat_model.py`, hash-only secrets at rest, capability-scoped credentials, deny-by-default web gate. |
-| Quality — tests/lint/build | **Pass** | 162 tests pass (3 skipped: PG integration w/o DSN), ruff + mypy clean, `next build` 22 routes. |
+| Quality — tests/lint/build | **Pass** | 159 tests + 64 subtests pass (2 skipped: PG integration w/o DSN), ruff + mypy clean, `next build`. |
 | Performance | **Pass (measured)** | Baseline recorded in `docs/OPERATIONS.md`: all routes sub-16ms p99 (memory store, 60 req/route). PG path to re-baseline at deploy. |
 | Accessibility | **Pass (WCAG AA pass)** | Full audit: all text ≥4.5:1 (deep-variant tokens for paper, `--vermilion-night` on night); form labels + `aria-label`s on ops toolbars; `role="alert"`/`role="status"` live regions; skip link; global `:focus-visible`; `prefers-reduced-motion`. |
 | Repository | **Pass** | README, AGENTS/CLAUDE, ADRs, `.env.example`, issue + PR templates, CHANGELOG. |
 | GitHub — reviewable PRs | **Blocked (external)** | No git remote configured. All work lands on local `main`. `docs/PR_REVIEW_LOG.md` records this; unblocks when a remote + reviewers exist. |
-| Deployment | **Blocked (external)** | `docs/DEPLOYMENT.md` + `docs/OPERATIONS.md` ready; no authorized target environment yet. Local + Docker paths verified. |
+| Deployment | **Blocked (external)** | `docs/DEPLOYMENT.md` + `docs/OPERATIONS.md` ready; no authorized target environment yet. Local Docker install verified end-to-end (`install.sh` → healthy stack → full employer+candidate loop). |
 | Early traction readiness | **Pass (codeable part)** | `/demo` live flow, seeded demo (`db/seed_demo.sql`), `/feedback` intake, demo runbook. Real pilot = M3 external gate. |
+| Installable product | **Pass (verified)** | `install.sh` one-command install (Docker + native modes): secrets, builds, DB password reconcile, tenant provision, self-hosted license, library seed, health checks. `bin/redline` start/stop/status/logs. Verified end-to-end on this host — fresh-install self-serve loop works: seeded library + `POST /v1/roles|/v1/candidates` + pipeline pickers → assign → invite → candidate page. `docs/INSTALL.md`, `docs/USER_GUIDE.md`. |
 
 ## Outstanding items (not release-blocking)
 
@@ -55,3 +56,17 @@ _Last updated: commit `ef31c32` (feedback intake)._
 - unslop audit (marketing + app surfaces): **no slop found** — zero
   gradients/glows/colored shadows, no hype copy, no emoji-as-icons,
   status tags are data annotations by the spec-sheet convention.
+- `./install.sh` real-run findings (all fixed): existing-volume DB
+  password mismatch (reconciled via `ALTER USER`), `db/` missing from
+  image, profiled `cli` service not built, `POSTGRES_PASSWORD` vs
+  volume semantics, `web` missing `start` script, compose stderr
+  captured into license var, port 3000/3100 squatted (IPv6 `::1`
+  shadowing IPv4 docker bind → `WEB_PORT`).
+- Schema bug found by live seed: `planted_flaws` global PK silently
+  dropped per-proposal flaw-id collisions → proposals booting with 0
+  flaws. Fixed to `PRIMARY KEY (proposal_id, id)` + pgstore conflict
+  target. Dev DB repaired non-destructively.
+- Auth-gap found pre-commit: new `/api/roles` + `/api/candidates`
+  proxies were absent from both `PROTECTED` and middleware `matcher`
+  → served tenant data unauthenticated. Fixed; verified 401 on all
+  three proxies in the running container.
