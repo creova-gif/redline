@@ -15,3 +15,23 @@ services:
         sync: false
       - key: REDLINE_API_SECRET
         sync: false
+
+  - type: web
+    name: redline-web
+    runtime: node
+    rootDir: web
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    plan: free
+    healthCheckPath: /login
+    envVars:
+      - key: REDLINE_API_URL
+        sync: false
+      - key: REDLINE_API_KEY
+        sync: false
+      - key: REDLINE_DASHBOARD_TOKEN
+        sync: false
+      - key: REDLINE_DEMO_LICENSE
+        sync: false
+      - key: REDLINE_SITE_URL
+        sync: false

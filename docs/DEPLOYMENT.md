@@ -5,6 +5,17 @@ For a self-hosted install on a single host, `install.sh` (see
 provisioning, license, library seed. This runbook is the manual path —
 staging/prod hosts, existing Postgres, custom orchestration.
 
+## Live deployment (Render + Neon)
+
+- **API** — Render web service `redline-api` (docker runtime, free plan,
+  oregon), health-check `/healthz`, env: `REDLINE_DSN`, `REDLINE_API_SECRET`.
+- **Web** — Render web service `redline-web` (node runtime, `rootDir: web`,
+  free plan), health-check `/login`.
+- **DB** — Neon project `redline` (us-east-2, pg16, free tier; autosuspend
+  — `srv/pgstore` reconnects lazily with keepalives).
+- Blueprint: `render.yaml` (env secrets are `sync:false` — set in the
+  Render dashboard or via the API; never committed).
+
 Two processes: the **API** (`srv`, Python stdlib + optional psycopg)
 and the **web** tier (Next.js — marketing site, candidate invite page,
 pipeline, proof pages, server-side proxies).

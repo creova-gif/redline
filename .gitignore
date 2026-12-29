@@ -18,3 +18,4 @@ build/
 # install/runtime state
 .redline/
 .claude/skills/gstack/
+.fast-agent/
