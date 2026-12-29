@@ -8,6 +8,7 @@ Org rows (tenants/roles/candidates) are provisioning data seeded via
 ``db/seed_demo.sql``; FK violations surface as psycopg errors which the
 API layer maps to JSON 500 (never a dropped connection).
 """
+import time
 from typing import Any
 
 import psycopg
@@ -43,18 +44,47 @@ from srv.candidate import CandidateToken
 from srv.feedback import Feedback
 from srv.store import Store, StoredState
 
+_CONNECT_KW: dict[str, Any] = {
+    "autocommit": True,
+    "keepalives": 1,
+    "keepalives_idle": 60,
+    "keepalives_interval": 10,
+    "keepalives_count": 5,
+}
+
 
 def connect(dsn: str) -> "PostgresStore":
     """Open a PostgresStore against ``dsn``."""
-    conn = psycopg.connect(dsn, autocommit=True)
-    return PostgresStore(conn)
+    return PostgresStore(psycopg.connect(dsn, **_CONNECT_KW), dsn)
 
 
 class PostgresStore(Store):
     """INSERT-per-record write-through; child tables carry ordinals."""
 
-    def __init__(self, conn: Any) -> None:
-        self._conn = conn
+    def __init__(self, conn: Any, dsn: str | None = None) -> None:
+        self._dsn = dsn
+        self._conn_obj = conn
+
+    @property
+    def _conn(self) -> Any:
+        conn = self._conn_obj
+        if self._dsn is not None and (
+            getattr(conn, "closed", False) or getattr(conn, "broken", False)
+        ):
+            conn = self._reconnect()
+            self._conn_obj = conn
+        return conn
+
+    def _reconnect(self) -> Any:
+        assert self._dsn is not None
+        last: Exception | None = None
+        for _ in range(4):
+            try:
+                return psycopg.connect(self._dsn, **_CONNECT_KW)
+            except psycopg.OperationalError as e:
+                last = e
+                time.sleep(1.5)
+        raise last  # type: ignore[misc]
 
     def put_proposal(self, p: FlawedProposal) -> None:
         with self._conn.cursor() as cur:
