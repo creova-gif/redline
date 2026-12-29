@@ -17,9 +17,11 @@ _SCHEMA = Path(__file__).resolve().parent.parent / "db" / "schema.sql"
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="redline API (postgres)")
-    parser.add_argument("--dsn", required=True)
-    parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=8321)
+    parser.add_argument("--dsn", default=os.environ.get("REDLINE_DSN"))
+    parser.add_argument("--host", default="0.0.0.0")
+    parser.add_argument(
+        "--port", type=int, default=int(os.environ.get("PORT", "8321"))
+    )
     parser.add_argument(
         "--init-db",
         action="store_true",
@@ -32,6 +34,8 @@ def main() -> None:
         "REDLINE_API_SECRET)",
     )
     args = parser.parse_args()
+    if not args.dsn:
+        parser.error("--dsn or REDLINE_DSN env required")
     store = connect(args.dsn)
     if args.init_db:
         store.apply_schema(_SCHEMA.read_text())

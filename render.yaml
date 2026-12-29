@@ -1,0 +1,17 @@
+# Render blueprint — redline API (Docker runtime stage).
+# Database is external (Neon); web tier deploys to Vercel.
+# Set REDLINE_DSN in the Render dashboard or via `render services
+# update-env` after first launch — sync:false keeps it out of the repo.
+services:
+  - type: web
+    name: redline-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: free
+    healthCheckPath: /healthz
+    envVars:
+      - key: REDLINE_DSN
+        sync: false
+      - key: REDLINE_API_SECRET
+        sync: false
