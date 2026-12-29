@@ -41,9 +41,9 @@ _Last updated: working tree (installable product + org management)._
 
 ## External blockers
 
-- **Actions billing** — `creova-gif` account has a payment/spending-
-  limit block; private-repo CI jobs never start (all 3 runs failed at
-  queue). Fix in GitHub Settings → Billing, or flip repo public.
+- **Actions billing** — resolved: repo flipped public (`creova-gif`
+  account had a spending block on private-repo minutes); CI reruns
+  green on public infra.
 - **Deployment target** — runbook is ready; needs an authorized
   environment (host, DSN, secrets) to execute Gate D for real.
 - **M3 pilot** — real design-partner usage + held-out eval; not a
