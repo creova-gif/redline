@@ -57,8 +57,12 @@ coverage in `tests/test_threat_model.py`); reporting policy is root
 
 ## Known pilot-grade limits (honest, documented)
 
-- The dashboard gate is a **shared passphrase**, not per-user IAM —
-  adequate for pilot, the seam for real auth is `web/middleware.ts`.
+- Recruiter IAM exists (`users` + `user_sessions`, PBKDF2-HMAC-SHA256
+  hash-only passwords, `rls_` session bearers hash-only + 12h TTL +
+  revocable) — but the **shared passphrase remains as an ops fallback**
+  and there is no MFA, no password reset flow, and no login rate
+  limiting at the engine (edge/gateway recommended). SSO/RBAC are
+  still out of scope for pilot.
 - No rate limiting at the engine — recommended at the deployment's
   edge/gateway before public exposure.
 - Single-process engine: the audit lock serializes writes; a crash

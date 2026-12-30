@@ -12,10 +12,13 @@ wrong scope or license · `404` unknown · `409` past due).
 | `X-Api-Key` | `rlk_…` tenant or platform key (tenant routes) |
 | `X-License` | license token for gated features (share, outcomes, calibration) |
 | `X-Actor` | self-asserted context appended to the audit actor (never identity) |
+| `X-Session` | `rls_…` recruiter session bearer (auth resolve/logout) |
 
 Scope rules: `rlk_` **tenant** keys see only their tenant; **platform**
 keys administer shared resources but cannot read tenant data. Invite
 (`rlc_`) and share tokens are in-path capabilities — no key needed.
+Sessions (`rls_`) are recruiter credentials — hash-only storage,
+12h TTL, revocable at logout or when the user is disabled.
 
 ## Open routes (no `X-Api-Key`)
 
@@ -26,6 +29,9 @@ keys administer shared resources but cannot read tenant data. Invite
 | `GET /v1/invite/{token}` | `200 CandidateInvite` | redacted doc — no flaws, no tenant |
 | `POST /v1/invite/{token}/submit` | `201 SubmissionAccepted` | seals + attestation digest; `409 invite past due` after `due_at` |
 | `POST /v1/feedback` | `201 Feedback` | open intake; a valid key binds `tenant_id`, anonymous stays `""`; body ≤4000 chars |
+| `POST /v1/auth/login` | `201 {token, expires_at, user}` | `{username, password}` → `rls_` session; `401` on bad credentials or disabled user |
+| `POST /v1/auth/logout` | `200 {ok:true}` | revokes the `rls_` in the body or `X-Session`; idempotent |
+| `GET /v1/auth/session` | `200 {session_id, expires_at, user}` | resolves `X-Session`; `401` expired/revoked/disabled |
 
 ## Tenant routes (`X-Api-Key` required)
 
@@ -49,6 +55,9 @@ keys administer shared resources but cannot read tenant data. Invite
 | `GET /v1/calibration` | `200 CalibrationReport` | **license-gated**; score↔outcome alignment |
 | `GET /v1/audit` | `200 AuditVerify` | your events + `head` + `verified` + `chain_length` — re-walkable |
 | `GET /v1/feedback` | `200 {feedback[]}` | tenant sees own; platform sees all |
+| `GET /v1/users` | `200 {users[]}` | tenant-scoped recruiter list — no `password_hash` in payloads |
+| `POST /v1/users` | `201` user doc | `{username, display_name, password}`; username is globally unique, password ≥10 chars, `409` if taken |
+| `DELETE /v1/users/{username}` | `200 {username, disabled_at}` | soft-disable; sessions stop resolving immediately |
 
 ## Shared library (any valid scope)
 
@@ -64,9 +73,14 @@ The `web/app/api/*` proxies inject `X-Api-Key` server-side so the
 browser holds no credential. Dashboard-gated proxies
 (`REDLINE_DASHBOARD_TOKEN` cookie): `/api/assessments`,
 `/api/reports`, `/api/proposals`, `/api/share`, `/api/outcomes`,
-`/api/roles`, `/api/candidates`.
+`/api/roles`, `/api/candidates`, `/api/users`.
 Open proxies: `/api/invite/*`, `/api/submissions`, `/api/feedback`,
 `/api/auth`.
+
+Sign-in modes: recruiter `{username, password}` → `rl_session` cookie
+(per-person audit attribution — write proxies resolve it and inject
+`X-Actor: recruiter:{username}`; a dead session 401s and forces
+re-login) or shared `{passphrase}` → generic `web:employer` actor.
 
 ## Behavioral notes
 

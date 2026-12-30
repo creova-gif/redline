@@ -17,15 +17,30 @@ import type {
  * read score reports, mint proof-of-work share links. Every call
  * rides server-side proxies; the browser holds no credential.
  */
+interface Recruiter {
+  id: string;
+  username: string;
+  display_name: string;
+  created_at: string;
+  disabled_at: string | null;
+}
+
 export default function Pipeline() {
   const [assessments, setAssessments] = useState<Assessment[]>([]);
   const [reports, setReports] = useState<ScoreReport[]>([]);
   const [proposals, setProposals] = useState<FlawedProposal[]>([]);
   const [roles, setRoles] = useState<Role[]>([]);
   const [candidates, setCandidates] = useState<Candidate[]>([]);
+  const [users, setUsers] = useState<Recruiter[]>([]);
+  const [me, setMe] = useState("");
   const [newRole, setNewRole] = useState({ title: "", domain: "ops" });
   const [newCand, setNewCand] = useState({ name: "", ref: "" });
-  const [adding, setAdding] = useState<"" | "role" | "candidate">("");
+  const [newUser, setNewUser] = useState({
+    username: "",
+    name: "",
+    password: "",
+  });
+  const [adding, setAdding] = useState<"" | "role" | "candidate" | "user">("");
   const [err, setErr] = useState("");
   const [invites, setInvites] = useState<
     Record<string, { path: string; tokenId: string; revoked?: boolean }>
@@ -42,13 +57,15 @@ export default function Pipeline() {
   const [busy, setBusy] = useState(false);
 
   const refresh = useCallback(async () => {
-    const [a, r, p, o, ro, c] = await Promise.all([
+    const [a, r, p, o, ro, c, u, auth] = await Promise.all([
       fetch("/api/assessments").then((x) => x.json()),
       fetch("/api/reports").then((x) => x.json()),
       fetch("/api/proposals").then((x) => x.json()),
       fetch("/api/outcomes").then((x) => x.json()),
       fetch("/api/roles").then((x) => x.json()),
       fetch("/api/candidates").then((x) => x.json()),
+      fetch("/api/users").then((x) => x.json()),
+      fetch("/api/auth").then((x) => x.json()),
     ]);
     if (a.error) setErr(a.error);
     else setAssessments(a.assessments ?? []);
@@ -56,6 +73,8 @@ export default function Pipeline() {
     if (p.proposals) setProposals(p.proposals);
     if (ro.roles) setRoles(ro.roles);
     if (c.candidates) setCandidates(c.candidates);
+    if (u.users) setUsers(u.users);
+    setMe(auth.mode === "recruiter" ? auth.username : "");
     if (o.outcomes) {
       setOutcomes(
         Object.fromEntries(
@@ -182,6 +201,49 @@ export default function Pipeline() {
     setAdding("");
   };
 
+  const addUser = async () => {
+    setErr("");
+    const res = await fetch("/api/users", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        username: newUser.username,
+        display_name: newUser.name,
+        password: newUser.password,
+      }),
+    });
+    const doc = await res.json();
+    if (!res.ok) {
+      setErr(doc.error ?? `user error ${res.status}`);
+      return;
+    }
+    setUsers((us) => [...us, doc as Recruiter]);
+    setNewUser({ username: "", name: "", password: "" });
+    setAdding("");
+  };
+
+  const disableUser = async (username: string) => {
+    setErr("");
+    const res = await fetch(`/api/users/${username}`, {
+      method: "DELETE",
+    });
+    const doc = await res.json();
+    if (!res.ok) {
+      setErr(doc.error ?? `disable error ${res.status}`);
+      return;
+    }
+    setUsers((us) =>
+      us.map((u) =>
+        u.username === username ? { ...u, disabled_at: doc.disabled_at } : u,
+      ),
+    );
+  };
+
+  const signOut = async () => {
+    await fetch("/api/auth", { method: "DELETE" });
+    window.location.href = "/login";
+  };
+
   const assign = async () => {
     setBusy(true);
     setErr("");
@@ -210,7 +272,15 @@ export default function Pipeline() {
     <main>
       <h1>REDLINE — Pipeline</h1>
       <p className="meta">
-        Assign flawed proposals, send candidate links, read the marks.
+        Assign flawed proposals, send candidate links, read the marks.{" "}
+        {me ? (
+          <>
+            signed in as <b>{me}</b> ·{" "}
+          </>
+        ) : (
+          <>shared passphrase session · </>
+        )}
+        <button onClick={signOut}>sign out</button>
       </p>
       {err && (
           <p className="flaw-hint" role="alert">
@@ -454,6 +524,80 @@ export default function Pipeline() {
         })}
         {assessments.length === 0 && (
           <p className="flaw-hint">no assessments yet — assign one above</p>
+        )}
+      </section>
+
+      <section className="ops">
+        <h2>team — {users.length}</h2>
+        <div className="toolbar">
+          <button onClick={() => setAdding(adding === "user" ? "" : "user")}>
+            + recruiter
+          </button>
+        </div>
+        {adding === "user" && (
+          <div className="toolbar" style={{ marginTop: "0.4rem" }}>
+            <input
+              aria-label="recruiter username"
+              placeholder="username"
+              value={newUser.username}
+              onChange={(e) =>
+                setNewUser((u) => ({ ...u, username: e.target.value }))
+              }
+            />
+            <input
+              aria-label="recruiter display name"
+              placeholder="display name"
+              value={newUser.name}
+              onChange={(e) =>
+                setNewUser((u) => ({ ...u, name: e.target.value }))
+              }
+            />
+            <input
+              aria-label="recruiter password (10+ chars)"
+              placeholder="password (10+ chars)"
+              type="password"
+              autoComplete="new-password"
+              value={newUser.password}
+              onChange={(e) =>
+                setNewUser((u) => ({ ...u, password: e.target.value }))
+              }
+            />
+            <button
+              className="primary"
+              onClick={addUser}
+              disabled={
+                !newUser.username ||
+                !newUser.name ||
+                newUser.password.length < 10
+              }
+            >
+              Add recruiter
+            </button>
+          </div>
+        )}
+        {users.map((u) => (
+          <div className="op" key={u.id}>
+            {u.username} — {u.display_name}
+            {u.disabled_at ? (
+              <>
+                {" "}
+                <span className="rtag polish">disabled</span>
+              </>
+            ) : (
+              <>
+                {" "}
+                <button onClick={() => disableUser(u.username)}>
+                  disable
+                </button>
+              </>
+            )}
+          </div>
+        ))}
+        {users.length === 0 && (
+          <p className="flaw-hint">
+            no recruiter accounts yet — add one so audit events carry a
+            name, or keep signing in with the shared passphrase
+          </p>
         )}
       </section>
     </main>

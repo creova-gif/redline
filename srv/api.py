@@ -58,6 +58,14 @@ from srv.share import (
     verify_share_token,
 )
 from srv.store import MemoryStore, Store
+from srv.users import (
+    User,
+    mint_session,
+    mint_user,
+    resolve_session,
+    valid_username,
+    verify_password,
+)
 
 RUBRIC_VERSION = "v1"
 
@@ -225,6 +233,93 @@ class _App:
             raise ApiError(400, f"invalid candidate: {e}") from e
         self.store.put_candidate(candidate)
         return candidate
+
+    @staticmethod
+    def _user_doc(user: User) -> dict[str, Any]:
+        """Public user shape — password_hash never leaves the store."""
+        return {
+            "id": user.id,
+            "tenant_id": user.tenant_id,
+            "username": user.username,
+            "display_name": user.display_name,
+            "created_at": user.created_at,
+            "disabled_at": user.disabled_at,
+        }
+
+    def create_user(
+        self, body: dict[str, Any], tenant: str
+    ) -> dict[str, Any]:
+        for k in ("username", "display_name", "password"):
+            if k not in body:
+                raise ApiError(400, f"missing field {k}")
+        username = str(body["username"])
+        if not valid_username(username):
+            raise ApiError(
+                400,
+                "invalid username (2-32 lowercase chars,"
+                " digits . _ - allowed)",
+            )
+        if len(str(body["password"])) < 10:
+            raise ApiError(400, "password must be at least 10 chars")
+        if self.store.get_user(username) is not None:
+            raise ApiError(409, f"username {username} is taken")
+        at = str(body.get("at", "")) or datetime.now(UTC).isoformat()
+        user = mint_user(
+            tenant, username, str(body["display_name"]),
+            str(body["password"]), at,
+        )
+        self.store.put_user(user)
+        return self._user_doc(user)
+
+    def disable_user(
+        self, username: str, at: str, tenant: str
+    ) -> dict[str, Any]:
+        user = self.store.get_user(username)
+        if user is None or user.tenant_id != tenant:
+            raise ApiError(404, f"unknown user {username}")
+        self.store.disable_user(username, at)
+        return {"username": username, "disabled_at": at}
+
+    def login(
+        self, body: dict[str, Any], now: str
+    ) -> dict[str, Any]:
+        username = str(body.get("username", ""))
+        password = str(body.get("password", ""))
+        user = self.store.get_user(username)
+        if (
+            user is None
+            or user.disabled_at is not None
+            or not verify_password(password, user.password_hash)
+        ):
+            raise ApiError(401, "invalid credentials")
+        token, session = mint_session(user.id, now)
+        self.store.put_session(session)
+        return {
+            "token": token,
+            "expires_at": session.expires_at,
+            "user": self._user_doc(user),
+        }
+
+    def logout(self, plaintext: str, now: str) -> dict[str, Any]:
+        session = resolve_session(plaintext, self.store, now)
+        if session is not None:
+            self.store.revoke_session(session.id, now)
+        return {"ok": True}
+
+    def session_user(
+        self, plaintext: str, now: str
+    ) -> dict[str, Any]:
+        session = resolve_session(plaintext, self.store, now)
+        if session is None:
+            raise ApiError(401, "invalid or expired session")
+        user = self.store.get_user_by_id(session.user_id)
+        if user is None or user.disabled_at is not None:
+            raise ApiError(401, "invalid or expired session")
+        return {
+            "session_id": session.id,
+            "expires_at": session.expires_at,
+            "user": self._user_doc(user),
+        }
 
     def _require_feature(
         self, license_token: str, feature: Feature, now: str
@@ -617,6 +712,7 @@ def _routes(
     key: ApiKey | None,
     actor: str,
     license_token: str,
+    session_token: str,
 ):
     # -- open routes: health probe, capability tokens, invites --------
     if method == "GET" and path == "/healthz":
@@ -652,6 +748,24 @@ def _routes(
                 to_dict(f) for f in app.store.list_feedback(scope)
             ]
         }
+
+    # -- recruiter auth: open login/logout/session-resolve — the rls_
+    # session bearer is the whole credential (web tier holds it in an
+    # HttpOnly cookie and injects X-Actor from it) -------------------
+    if method == "POST" and path == "/v1/auth/login":
+        assert body is not None
+        now = str(body.get("at", "")) or datetime.now(UTC).isoformat()
+        return 201, app.login(body, now)
+    if method == "POST" and path == "/v1/auth/logout":
+        token = str((body or {}).get("token", "")) or session_token
+        now = (
+            str((body or {}).get("at", ""))
+            or datetime.now(UTC).isoformat()
+        )
+        return 200, app.logout(token, now)
+    if method == "GET" and path == "/v1/auth/session":
+        now = query.get("now", [""])[0] or datetime.now(UTC).isoformat()
+        return 200, app.session_user(session_token, now)
 
     # -- shared proposal library: read by any valid key ---------------
     # tenants browse it to assign; platform administers it. Flaws are
@@ -775,6 +889,19 @@ def _routes(
     if method == "POST" and path == "/v1/candidates":
         assert body is not None
         return 201, to_dict(app.create_candidate(body, actor, tenant))
+    if method == "GET" and path == "/v1/users":
+        return 200, {
+            "users": [
+                app._user_doc(u) for u in app.store.list_users(tenant)
+            ]
+        }
+    if method == "POST" and path == "/v1/users":
+        assert body is not None
+        return 201, app.create_user(body, tenant)
+    if method == "DELETE" and path.startswith("/v1/users/"):
+        username = path.rsplit("/", 1)[-1]
+        now = query.get("now", [""])[0] or datetime.now(UTC).isoformat()
+        return 200, app.disable_user(username, now, tenant)
     if method == "POST" and path == "/v1/assessments":
         assert body is not None
         return 201, to_dict(app.assign(body, actor, tenant))
@@ -807,6 +934,7 @@ def make_handler(app: _App):
             if key and x_actor:
                 actor += f"/{x_actor}"
             license_token = self.headers.get("X-License", "")
+            session_token = self.headers.get("X-Session", "")
             path, _, qs = self.path.partition("?")
             query = parse_qs(qs)
             body: dict[str, Any] | None = None
@@ -820,7 +948,7 @@ def make_handler(app: _App):
                 with app.lock:
                     status, payload = _routes(
                         app, method, path, query, body, key,
-                        actor, license_token,
+                        actor, license_token, session_token,
                     )
             except json.JSONDecodeError as e:
                 status, payload = 400, {"error": f"bad JSON: {e}"}

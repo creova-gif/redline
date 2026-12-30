@@ -22,6 +22,7 @@
   - [x] Employer pipeline `/pipeline`: assign → mint invite → read report → mint proof, all via server-side proxies; `GET /v1/proposals` shared-library reads + `GET /v1/reports` tenant-scoped list; assign injects key tenant when omitted
   - [x] Feedback collection: `POST /v1/feedback` open intake (chain-attested, optional tenant binding) + `/feedback` page + keyed `GET` for ops
   - [x] Employer auth gate: `REDLINE_DASHBOARD_TOKEN` shared passphrase → 8h HttpOnly cookie via `/login`; middleware gates `/pipeline` + tenant-data proxies (deny-by-default in prod, open in dev)
+  - [x] Per-recruiter IAM: `users`/`user_sessions` + `POST /v1/auth/login|logout` + `GET /v1/auth/session` + `/v1/users` CRUD; web dual-mode `/api/auth`, `rl_session` → `X-Actor: recruiter:{username}` in every write proxy, `/pipeline` team section
   - [x] Outcome recording UI: `GET /v1/outcomes` + `/api/outcomes` proxies; pipeline hired/rejected buttons close the calibration loop visually
   - [x] Marketing site + design system: `PRODUCT.md`/`DESIGN.md` records; paper-editorial register for marketing, night-ops for app; landing `/` (demo relocated to `/demo`), `/product`, `/pricing`, `/candidates`, `/security`, `/privacy`, `/terms`
   - [x] Demo workflow (`docs/DEMO.md`) + deployment runbook (`docs/DEPLOYMENT.md`): env surface, provisioning, post-deploy smoke, rollback, backup/portability

@@ -30,6 +30,7 @@ from src.schemas import (
 from srv.auth import ApiKey
 from srv.candidate import CandidateToken
 from srv.feedback import Feedback
+from srv.users import Session, User
 
 
 class StoredState(NamedTuple):
@@ -105,6 +106,27 @@ class Store(Protocol):
         """tenant_id=None -> all rows (platform ops view)."""
         ...
 
+    def put_user(self, user: User) -> None: ...
+
+    def get_user(self, username: str) -> User | None:
+        """By globally-unique username — open login has no tenant hint."""
+        ...
+
+    def get_user_by_id(self, user_id: str) -> User | None:
+        """Session rows FK to user_id; login resolution goes through
+        username, session resolution through id."""
+        ...
+
+    def list_users(self, tenant_id: str) -> tuple[User, ...]: ...
+
+    def disable_user(self, username: str, at: str) -> bool: ...
+
+    def put_session(self, session: Session) -> None: ...
+
+    def resolve_session_token(self, token_hash: str) -> Session | None: ...
+
+    def revoke_session(self, session_id: str, at: str) -> bool: ...
+
     def load_state(self) -> StoredState:
         """Full read for engine rehydration on boot."""
         ...
@@ -133,6 +155,10 @@ class MemoryStore:
         self.tenants: dict[str, Tenant] = {}
         self.roles: dict[str, Role] = {}
         self.candidates: dict[str, Candidate] = {}
+        # keyed by username — recruiter dashboard identity
+        self.users: dict[str, User] = {}
+        # keyed by token_hash — session bearers, hash only
+        self.sessions: dict[str, Session] = {}
 
     def put_proposal(self, proposal: FlawedProposal) -> None:
         self.proposals[proposal.id] = proposal
@@ -222,6 +248,42 @@ class MemoryStore:
             f for f in self.feedback
             if tenant_id is None or f.tenant_id == tenant_id
         )
+
+    def put_user(self, user: User) -> None:
+        self.users[user.username] = user
+
+    def get_user(self, username: str) -> User | None:
+        return self.users.get(username)
+
+    def get_user_by_id(self, user_id: str) -> User | None:
+        return next(
+            (u for u in self.users.values() if u.id == user_id), None
+        )
+
+    def list_users(self, tenant_id: str) -> tuple[User, ...]:
+        return tuple(
+            u for u in self.users.values() if u.tenant_id == tenant_id
+        )
+
+    def disable_user(self, username: str, at: str) -> bool:
+        u = self.users.get(username)
+        if u is None or u.disabled_at is not None:
+            return False
+        self.users[username] = replace(u, disabled_at=at)
+        return True
+
+    def put_session(self, session: Session) -> None:
+        self.sessions[session.token_hash] = session
+
+    def resolve_session_token(self, token_hash: str) -> Session | None:
+        return self.sessions.get(token_hash)
+
+    def revoke_session(self, session_id: str, at: str) -> bool:
+        for h, s in self.sessions.items():
+            if s.id == session_id and s.revoked_at is None:
+                self.sessions[h] = replace(s, revoked_at=at)
+                return True
+        return False
 
     def load_state(self) -> StoredState:
         return StoredState(

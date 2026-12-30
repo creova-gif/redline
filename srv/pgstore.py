@@ -43,6 +43,7 @@ from srv.auth import ApiKey
 from srv.candidate import CandidateToken
 from srv.feedback import Feedback
 from srv.store import Store, StoredState
+from srv.users import Session, User
 
 _CONNECT_KW: dict[str, Any] = {
     "autocommit": True,
@@ -412,6 +413,119 @@ class PostgresStore(Store):
                 )
                 for r in rows
             )
+
+    def put_user(self, user: User) -> None:
+        with self._conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO users"
+                " (id, tenant_id, username, display_name, password_hash,"
+                " created_at, disabled_at)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                (
+                    user.id, user.tenant_id, user.username,
+                    user.display_name, user.password_hash,
+                    user.created_at, user.disabled_at,
+                ),
+            )
+
+    def get_user(self, username: str) -> User | None:
+        with self._conn.cursor() as cur:
+            row = cur.execute(
+                "SELECT id, tenant_id, username, display_name,"
+                " password_hash, created_at, disabled_at"
+                " FROM users WHERE username = %s",
+                (username,),
+            ).fetchone()
+            if row is None:
+                return None
+            return User(
+                id=row[0], tenant_id=row[1], username=row[2],
+                display_name=row[3], password_hash=row[4],
+                created_at=row[5], disabled_at=row[6],
+            )
+
+    def get_user_by_id(self, user_id: str) -> User | None:
+        with self._conn.cursor() as cur:
+            row = cur.execute(
+                "SELECT id, tenant_id, username, display_name,"
+                " password_hash, created_at, disabled_at"
+                " FROM users WHERE id = %s",
+                (user_id,),
+            ).fetchone()
+            if row is None:
+                return None
+            return User(
+                id=row[0], tenant_id=row[1], username=row[2],
+                display_name=row[3], password_hash=row[4],
+                created_at=row[5], disabled_at=row[6],
+            )
+
+    def list_users(self, tenant_id: str) -> tuple[User, ...]:
+        with self._conn.cursor() as cur:
+            rows = cur.execute(
+                "SELECT id, tenant_id, username, display_name,"
+                " password_hash, created_at, disabled_at"
+                " FROM users WHERE tenant_id = %s"
+                " ORDER BY created_at, id",
+                (tenant_id,),
+            ).fetchall()
+            return tuple(
+                User(
+                    id=r[0], tenant_id=r[1], username=r[2],
+                    display_name=r[3], password_hash=r[4],
+                    created_at=r[5], disabled_at=r[6],
+                )
+                for r in rows
+            )
+
+    def disable_user(self, username: str, at: str) -> bool:
+        with self._conn.cursor() as cur:
+            row = cur.execute(
+                "UPDATE users SET disabled_at = %s"
+                " WHERE username = %s AND disabled_at IS NULL"
+                " RETURNING id",
+                (at, username),
+            ).fetchone()
+            return row is not None
+
+    def put_session(self, session: Session) -> None:
+        with self._conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO user_sessions"
+                " (id, user_id, token_hash, created_at, expires_at,"
+                " revoked_at)"
+                " VALUES (%s, %s, %s, %s, %s, %s)",
+                (
+                    session.id, session.user_id, session.token_hash,
+                    session.created_at, session.expires_at,
+                    session.revoked_at,
+                ),
+            )
+
+    def resolve_session_token(self, token_hash: str) -> Session | None:
+        with self._conn.cursor() as cur:
+            row = cur.execute(
+                "SELECT id, user_id, token_hash, created_at,"
+                " expires_at, revoked_at"
+                " FROM user_sessions WHERE token_hash = %s",
+                (token_hash,),
+            ).fetchone()
+            if row is None:
+                return None
+            return Session(
+                id=row[0], user_id=row[1], token_hash=row[2],
+                created_at=row[3], expires_at=row[4], revoked_at=row[5],
+            )
+
+    def revoke_session(self, session_id: str, at: str) -> bool:
+        with self._conn.cursor() as cur:
+            row = cur.execute(
+                "UPDATE user_sessions SET revoked_at = %s"
+                " WHERE id = %s AND revoked_at IS NULL"
+                " RETURNING id",
+                (at, session_id),
+            ).fetchone()
+            return row is not None
 
     def apply_schema(self, ddl: str) -> None:
         """Apply DDL text (e.g. contents of db/schema.sql)."""

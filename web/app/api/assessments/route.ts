@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { writeActor } from "../../../lib/session";
 
 const API = process.env.REDLINE_API_URL ?? "http://localhost:8321";
 const API_KEY = process.env.REDLINE_API_KEY;
@@ -37,12 +38,19 @@ export async function POST(req: Request) {
     );
   }
   const body = await req.text();
+    const { actor, expired } = await writeActor();
+  if (expired) {
+    return NextResponse.json(
+      { error: "session expired — sign in again" },
+      { status: 401 },
+    );
+  }
   const res = await fetch(`${API}/v1/assessments`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       "X-Api-Key": API_KEY,
-      "X-Actor": req.headers.get("x-actor") ?? "web:employer",
+      "X-Actor": actor,
     },
     body, // tenant_id omitted: the engine injects the key's tenant
   });

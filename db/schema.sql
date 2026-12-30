@@ -165,6 +165,34 @@ CREATE TABLE IF NOT EXISTS candidate_tokens (
 CREATE INDEX IF NOT EXISTS candidate_tokens_assessment_idx
     ON candidate_tokens (assessment_id);
 
+-- Recruiter users (srv/users): per-person dashboard identity; PBKDF2
+-- password hash only. Usernames are globally unique so an open login
+-- endpoint can resolve the tenant without a hint.
+CREATE TABLE IF NOT EXISTS users (
+    id            text PRIMARY KEY,
+    tenant_id     text NOT NULL REFERENCES tenants(id),
+    username      text NOT NULL UNIQUE,
+    display_name  text NOT NULL,
+    password_hash text NOT NULL,
+    created_at    text NOT NULL,
+    disabled_at   text
+);
+CREATE INDEX IF NOT EXISTS users_tenant_idx ON users (tenant_id);
+
+-- Recruiter sessions (srv/users): opaque rls_ bearer minted at login;
+-- SHA-256 hash only, revocable — the web tier holds the plaintext in
+-- an HttpOnly cookie and resolves it per request for X-Actor.
+CREATE TABLE IF NOT EXISTS user_sessions (
+    id         text PRIMARY KEY,
+    user_id    text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash text NOT NULL UNIQUE,
+    created_at text NOT NULL,
+    expires_at text NOT NULL,
+    revoked_at text
+);
+CREATE INDEX IF NOT EXISTS user_sessions_user_idx
+    ON user_sessions (user_id);
+
 -- Pilot feedback (srv/feedback): open intake — tenant_id is "" when
 -- the writer holds no key (deliberately not a tenants FK).
 CREATE TABLE IF NOT EXISTS feedback (

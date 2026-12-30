@@ -22,8 +22,16 @@ log you can verify independently.
 
 ### 1. Sign in
 
-`/login` → enter the dashboard passphrase from `.env`
-(`REDLINE_DASHBOARD_TOKEN`). One session cookie, shared across your team.
+`/login` → your recruiter username + password, or the shared dashboard
+passphrase from `.env` (`REDLINE_DASHBOARD_TOKEN`) as a fallback.
+Recruiter accounts are 12h sessions; every action lands in the audit
+chain under your name (`apikey:{id}/recruiter:{username}`).
+
+**First run:** sign in with the passphrase, then on `/pipeline` →
+**team** → **+ recruiter** create your accounts (username, display
+name, password ≥10 chars). After that each person signs in with their
+own account — the audit trail stops being anonymous. Disable an
+account from the same section; its sessions die immediately.
 
 ### 2. Set up your org
 
@@ -120,9 +128,10 @@ submits for that invite. The pipeline shows `expired`.
 **Where does the data live?** In your Postgres — you own it. Export
 paths are portable by design (`docs/DATABASE_DESIGN.md`).
 
-**Is there a per-recruiter login?** Today the dashboard uses one shared
-passphrase (documented limitation). Per-seat IAM is on the roadmap —
-see `PRODUCT_COMPLETION_TRACKER.md`.
+**Is there a per-recruiter login?** Yes — **team** on `/pipeline`
+manages accounts (add/disable). The shared passphrase stays as an ops
+fallback; writes made under it audit as the generic `web:employer`
+actor, so prefer named accounts.
 
 **How do I report a problem?** `/feedback` in the app, or a GitHub
 issue (templates under `.github/ISSUE_TEMPLATE/`).
