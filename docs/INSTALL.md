@@ -39,14 +39,17 @@ Re-running is safe — existing secrets and keys are kept.
 
 ## First login
 
-- Open **http://localhost:3000**
-- Employer dashboard: go to **/login** and enter your
-  `REDLINE_DASHBOARD_TOKEN` passphrase (it's in `.env`). That exchanges
-  it for an expiring HttpOnly cookie.
+- Open **http://localhost:3000** (or `$WEB_PORT` if you changed it)
+- Employer dashboard: `/login` → your `REDLINE_DASHBOARD_TOKEN`
+  passphrase (in `.env`), then create per-recruiter accounts on
+  `/pipeline` → **team**. Or provision the first one directly:
+  `python -m srv.provision --dsn "$REDLINE_DSN" --tenant main \
+    --user ada --display-name "Ada" --password "…"`
 - Candidates don't log in — you send them an invite link from a
   pipeline run (`/pipeline` → mint invite).
 
-Everything else is in `docs/USER_GUIDE.md`.
+Everything else is in `docs/USER_GUIDE.md`; the pilot flow is in
+`docs/PILOT_RUNBOOK.md`.
 
 ## Everyday commands
 

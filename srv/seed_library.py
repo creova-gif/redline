@@ -1,9 +1,10 @@
 """Seed the flawed-proposal library for a self-hosted install (M2->M3).
 
 Idempotent — re-running skips proposals already registered with
-identical content. The corpus is the synthetic benchmark pack
-(``benchmarks/corpus.py``); every artifact is tagged
-``ResultTag.SYNTHETIC`` per docs/evaluation/EVALUATION_METHODOLOGY.md.
+identical content. Seeds the synthetic benchmark pack
+(``benchmarks/corpus.py``) plus the pilot library (``srv/library.py``);
+every artifact is tagged ``ResultTag.SYNTHETIC`` per
+docs/evaluation/EVALUATION_METHODOLOGY.md.
 Real production libraries register via ``POST /v1/proposals`` with a
 platform-scope key — this script exists so a fresh install has a usable
 library out of the box.
@@ -15,6 +16,7 @@ import os
 from datetime import UTC, datetime
 
 from benchmarks.corpus import proposals as corpus_proposals
+from srv.library import proposals as library_proposals
 
 
 def main() -> None:
@@ -45,7 +47,7 @@ def main() -> None:
 
     at = datetime.now(UTC).isoformat()
     seeded = 0
-    for prop in corpus_proposals():
+    for prop in (*corpus_proposals(), *library_proposals()):
         if prop.id in engine.proposals:
             continue
         since = len(engine.audit)
