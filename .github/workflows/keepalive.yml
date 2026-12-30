@@ -1,0 +1,16 @@
+name: Keepalive
+# Free-tier Render services spin down after ~15min idle. Ping the public
+# endpoints so the deploy stays warm for pilot traffic. Delete when the
+# services move to a paid plan.
+on:
+  schedule:
+    - cron: "*/12 * * * *"
+  workflow_dispatch:
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: api healthz
+        run: curl -sf -m 60 https://redline-api-9cnb.onrender.com/healthz
+      - name: web landing
+        run: curl -sf -o /dev/null -m 60 https://redline-web-rwfb.onrender.com/

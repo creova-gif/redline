@@ -15,6 +15,11 @@ staging/prod hosts, existing Postgres, custom orchestration.
   — `srv/pgstore` reconnects lazily with keepalives).
 - Blueprint: `render.yaml` (env secrets are `sync:false` — set in the
   Render dashboard or via the API; never committed).
+- Post-deploy smoke: `API=<api> WEB=<web> REDLINE_API_KEY=rlk_…
+  ./scripts/prod_smoke.sh` — exercises healthz → role → candidate →
+  assign → invite → invite resolve → web candidate page; exits non-zero
+  on failure. A `.github/workflows/keepalive.yml` cron pings both
+  endpoints to limit free-tier spin-down.
 
 Two processes: the **API** (`srv`, Python stdlib + optional psycopg)
 and the **web** tier (Next.js — marketing site, candidate invite page,
