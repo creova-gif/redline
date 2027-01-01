@@ -31,7 +31,7 @@ def _license(**kw) -> str:
         licensee=kw.get("licensee", "Test Co"),
         tier=kw.get("tier", Tier.STARTUP),
         issued_at=kw.get("issued_at", "2026-01-01T00:00:00Z"),
-        expires_at=kw.get("expires_at", "2027-01-01T00:00:00Z"),
+        expires_at=kw.get("expires_at", "2999-01-01T00:00:00Z"),
         secret=kw.get("secret", SECRET),
     )
 
