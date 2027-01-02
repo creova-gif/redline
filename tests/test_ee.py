@@ -35,7 +35,7 @@ def ent_license(tier: Tier = Tier.ENTERPRISE):
             licensee="acme",
             tier=tier,
             issued_at="2026-12-01T00:00:00Z",
-            expires_at="2027-12-01T00:00:00Z",
+            expires_at="2099-12-01T00:00:00Z",
             secret=SECRET,
         ),
         SECRET,

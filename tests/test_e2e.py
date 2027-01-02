@@ -70,7 +70,7 @@ class TestEndToEnd(unittest.TestCase):
         token = issue_license(
             licensee="acme", tier=Tier.ENTERPRISE,
             issued_at="2026-12-01T00:00:00Z",
-            expires_at="2027-12-01T00:00:00Z", secret=SECRET,
+            expires_at="2099-12-01T00:00:00Z", secret=SECRET,
         )
         lic = verify_license(token, SECRET, now=T0)
         require_feature(lic, Feature.DOMAIN_VERIFIED_PACKS)
