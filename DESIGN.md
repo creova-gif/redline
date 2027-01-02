@@ -8,43 +8,57 @@ Redline's visual world — recorded from the Paper design kit
 **Two registers, one grammar.** The product's own metaphor governs:
 a marked-up document.
 
-- **Paper register** (marketing, candidate-facing moments): light
-  ground like a printed page, ink text, vermilion strikes and
-  underlines drawn over words that should be questioned. Editorial
-  serif display; hand-written margin notes; small tracked mono labels
-  like a spec sheet.
-- **Night register** (ops surfaces: pipeline, audit ledger, sealed
-  attestation): dark ground, dimmer chrome, the same vermilion for
-  marks, cobalt for AI telemetry, green for seals. Monospace-dominant.
+- **Paper register** (marketing + most product surfaces — pipeline,
+  score report, proof, analytics, settings): white ground like a
+  printed page, ink text, vermilion strikes and underlines drawn over
+  words that should be questioned. Editorial serif display;
+  hand-written margin notes; small tracked mono labels like a spec
+  sheet.
+- **Night register** (the audit ledger + the candidate editing
+  session): dark ground, dimmer chrome, the same vermilion for marks,
+  cobalt for AI telemetry, green for seals. Monospace-dominant.
 
 ## Tokens
 
 | token | value | role |
 | --- | --- | --- |
-| `--paper` | `#f4f1ea` | marketing ground |
-| `--paper-line` | `#e4e0d4` | hairlines on paper |
-| `--ink` | `#1a1c20` | primary text on paper (AAA) |
-| `--ink-dim` | `#5b5f66` | secondary text on paper |
-| `--ink-faint` | `#9a9da2` | decorative/low-emphasis only |
-| `--night` | `#0f1115` | app/ops ground |
-| `--night-2` | `#161a21` | raised surface on night |
-| `--night-line` | `#262c38` | hairlines on night |
-| `--night-text` | `#e6e6e6` | primary text on night |
-| `--night-dim` | `#8a919a` | secondary text on night (AA ≥4.5) |
-| `--vermilion` | `#e23a2e` | strikes, large marks (≥24px), borders |
-| `--vermilion-deep` | `#b92d23` | vermilion for text/buttons on paper (AA) |
+| `--paper` | `#ffffff` | paper ground |
+| `--mist` | `#f4f4f6` | raised surface / result bands on paper |
+| `--mist-deep` | `#eae9ee` | chart rest-state, fills |
+| `--paper-line` | `#e2e1e6` | hairlines on paper |
+| `--ink` | `#17161c` | primary text on paper |
+| `--ink-soft` | `#3e3d45` | strong secondary text |
+| `--ink-dim` | `#6e6d77` | secondary text on paper |
+| `--ink-faint` | `#a8a7af` | decorative/low-emphasis only |
+| `--night` | `#121114` | app/ops ground |
+| `--night-2` | `#1c1b1f` | raised surface on night |
+| `--night-line` | `#2e2d33` | hairlines on night |
+| `--night-text` | `#f0efe9` | primary text on night |
+| `--night-dim` | `#8c8a94` | secondary text on night (AA ≥4.5) |
+| `--vermilion` | `#e02b1f` | strikes, large marks (≥24px), borders |
+| `--vermilion-deep` | `#b01b12` | vermilion for text/buttons on paper (AA) |
 | `--vermilion-night` | `#f2564a` | vermilion for text/hover on night (AA) |
-| `--cobalt` | `#4f7ddb` | AI telemetry, links on night |
-| `--seal` | `#3d9a68` | attestation on night; marks |
-| `--seal-deep` | `#2c7a50` | seal text on paper (AA) |
-| `--amber` | `#f0a35e` | warnings, op tags on night |
+| `--cobalt` | `#2b4be0` | AI telemetry on paper |
+| `--cobalt-night` | `#5e72ea` | AI telemetry, links on night |
+| `--seal` | `#1f8a4c` | attestation on night; marks |
+| `--seal-deep` | `#186e3d` | seal text on paper (AA) |
+| `--amber` | `#d98a16` | warnings, op tags on night |
 | `--amber-deep` | `#8f5a17` | amber text on paper (AA) |
 
 ## Type
 
-- **Display:** `Iowan Old Style, Palatino, "Palatino Linotype", Georgia, serif` — editorial serif for marketing display and pull-lines.
-- **Hand:** `"Segoe Print", "Bradley Hand", "Comic Sans MS", cursive` — margin notes / annotations only, never body text.
-- **UI/mono:** `ui-monospace, SFMono-Regular, Menlo, monospace` — app chrome, labels, data, spec text.
+Loaded via `next/font` in `web/app/layout.tsx`:
+
+- **Display:** `Instrument Serif` (`--font-display`) — editorial serif
+  for headlines, composite scores, pull-lines.
+- **UI:** `Inter` (`--font-ui`) — app body text, forms, captions.
+- **Mono:** `JetBrains Mono` (`--font-mono`) — labels, data, digests,
+  spec text.
+- **Hand:** `Caveat` (`--font-hand`) — margin notes / annotations
+  only, never body text.
+
+System fallbacks ride along on the CSS vars (`--display`, `--ui`,
+`--mono`, `--hand`) so an offline build still renders coherently.
 
 ## Marks vocabulary
 
@@ -59,6 +73,12 @@ a marked-up document.
 
 Normative inventory — new screens compose these before inventing
 new shapes.
+
+**Shared chrome:**
+
+- `OpsNav` (`web/components/OpsNav.tsx`) — wordmark, section tabs,
+  signed-in identity, sign-out. Adapts to `.app.night` on the audit
+  explorer.
 
 **Paper register** (`web/components/Marketing.tsx` + `mkt-*` classes):
 
@@ -76,10 +96,38 @@ new shapes.
   vermilion focus, `.mkt-error` for failures.
 - `.mkt-note` / `.mkt-spec` — caption text annotating real data.
 
-**Night register** (`web/app/*` + `web/components/`):
+**App register** (`.app` scope in `web/app/globals.css`, used by
+`pipeline`, `reports`, `analytics`, `settings`, `proof`, and —
+under `.app.night` — `audit`):
 
-- Ops surfaces reuse the existing app classes (ops chrome, ops
-  table, status tags); do not restyle toward paper.
+- `.app-main` / `.app-head` / `.kicker` — page column (68rem),
+  section header row, tracked mono kicker.
+- `.card` / `.card.dark` / `.card-label` — bordered panel; dark
+  variant for plan/attestation emphasis. `.card-label` is the mono
+  spec label.
+- `.stat` — metric tile (label + large `.value` + `.sub` caption);
+  `.stat.dark` for the score→hire lift emphasis tile.
+- `.tbl` — hairline-ruled data table; `.num` right-aligns figures.
+- `.sbar` — score bar (track + `.fill`, dimension colors: vermilion
+  questioned / ink fixed / cobalt directed-AI).
+- `.rtag` — result chip: `.fill-ink` (strong), `.fill-seal`,
+  `.fill-amber`, `.polish` (vermilion outline).
+- `.abtn` / `.abtn.primary` / `.abtn.mini` — buttons; `.primary` is
+  vermilion-deep solid.
+- `.pill` / `.pill.on` — filter toggles.
+- `.field-row` — inline form row (inputs + action).
+- `.two-col` / `.rail` — two-column layout with a right rail of
+  cards; `.hand-note` for the Caveat margin note in rails.
+- `.side-nav` — settings section tabs.
+- `.avatar` — member initials chip.
+
+**Night register** (`.app.night` + candidate editor `a/[token]`):
+
+- The audit explorer (`/audit`) restyles the same `.app` classes on
+  night tokens — cards swap to `--night-2`, event rows carry
+  vermilion (marks) / cobalt (AI) / seal (scores) / dim (system).
+- The candidate editing session keeps the original night chrome —
+  it is the document-dark workspace by design.
 - `OpsAccumulator` — the ops ledger fed by candidate edits.
 - Status tags — uppercase tracked mono chips: `STRONG` seal,
   `REVIEW` amber, `OPEN` dim, `SILENT-POLISH` vermilion outline.
@@ -87,9 +135,10 @@ new shapes.
 
 ## Layout & motion
 
-- Marketing: 68rem max column, generous vertical rhythm, hairline
-  rules between sections; cards are plain-bordered, minimal shadow.
-- App: existing 60rem column, compact ops density.
+- Marketing + app: 68rem max column, generous vertical rhythm,
+  hairline rules between sections; cards are plain-bordered,
+  minimal shadow.
+- Candidate session: compact night density, document-centric.
 - Motion: underline/strike draws left→right (~240ms), seal flip,
   score count-up; `prefers-reduced-motion` collapses all to instant.
 
@@ -98,8 +147,8 @@ new shapes.
 - Do strike a real word; never fake a strikethrough glyph.
 - Never put flaws/ground-truth/tenant data anywhere visible — surfaces
   are redaction-shaped by construction.
-- Never use `--ink-faint` for text that conveys content (2.4:1 on
-  paper — decorative/marks only).
+- Never use `--ink-faint` for text that conveys content — decorative/
+  marks only.
 - Contrast is a release gate: text on paper uses the `*-deep`
   variants (vermilion/seal/amber); on night use `--vermilion-night`
   for vermilion text. `--vermilion` itself is for strikes, large

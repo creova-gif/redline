@@ -13,6 +13,10 @@ import { NextRequest, NextResponse } from "next/server";
 
 const PROTECTED = [
   "/pipeline",
+  "/reports",
+  "/analytics",
+  "/audit",
+  "/settings",
   "/api/assessments",
   "/api/reports",
   "/api/proposals",
@@ -21,6 +25,8 @@ const PROTECTED = [
   "/api/users",
   "/api/share",
   "/api/outcomes",
+  "/api/audit",
+  "/api/calibration",
 ];
 const COOKIE = "rl_dash";
 
@@ -72,6 +78,10 @@ export async function middleware(req: NextRequest) {
 export const config = {
   matcher: [
     "/pipeline/:path*",
+    "/reports/:path*",
+    "/analytics/:path*",
+    "/audit/:path*",
+    "/settings/:path*",
     "/api/assessments/:path*",
     "/api/reports/:path*",
     "/api/proposals/:path*",
@@ -80,5 +90,7 @@ export const config = {
     "/api/users/:path*",
     "/api/share/:path*",
     "/api/outcomes/:path*",
+    "/api/audit/:path*",
+    "/api/calibration/:path*",
   ],
 };

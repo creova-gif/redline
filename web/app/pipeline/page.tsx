@@ -1,6 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { OpsNav } from "@/components/OpsNav";
+import { composite, dim, verdict } from "@/lib/report";
 import type {
   Assessment,
   Candidate,
@@ -17,13 +20,13 @@ import type {
  * read score reports, mint proof-of-work share links. Every call
  * rides server-side proxies; the browser holds no credential.
  */
-interface Recruiter {
-  id: string;
-  username: string;
-  display_name: string;
-  created_at: string;
-  disabled_at: string | null;
-}
+const STATUS_LABEL: Record<string, { label: string; dot: string }> = {
+  assigned: { label: "Sent", dot: "" },
+  in_progress: { label: "Editing", dot: "warn" },
+  submitted: { label: "Submitted", dot: "warn" },
+  scored: { label: "Scored", dot: "on" },
+  expired: { label: "Expired", dot: "" },
+};
 
 export default function Pipeline() {
   const [assessments, setAssessments] = useState<Assessment[]>([]);
@@ -31,23 +34,16 @@ export default function Pipeline() {
   const [proposals, setProposals] = useState<FlawedProposal[]>([]);
   const [roles, setRoles] = useState<Role[]>([]);
   const [candidates, setCandidates] = useState<Candidate[]>([]);
-  const [users, setUsers] = useState<Recruiter[]>([]);
-  const [me, setMe] = useState("");
   const [newRole, setNewRole] = useState({ title: "", domain: "ops" });
   const [newCand, setNewCand] = useState({ name: "", ref: "" });
-  const [newUser, setNewUser] = useState({
-    username: "",
-    name: "",
-    password: "",
-  });
-  const [adding, setAdding] = useState<"" | "role" | "candidate" | "user">("");
+  const [adding, setAdding] = useState<"" | "role" | "candidate">("");
+  const [composing, setComposing] = useState(false);
   const [err, setErr] = useState("");
   const [invites, setInvites] = useState<
     Record<string, { path: string; tokenId: string; revoked?: boolean }>
   >({});
   const [proofs, setProofs] = useState<Record<string, string>>({});
   const [outcomes, setOutcomes] = useState<Record<string, string>>({});
-  const [openReport, setOpenReport] = useState<string | null>(null);
   const [form, setForm] = useState({
     candidate_id: "",
     role_id: "",
@@ -57,15 +53,13 @@ export default function Pipeline() {
   const [busy, setBusy] = useState(false);
 
   const refresh = useCallback(async () => {
-    const [a, r, p, o, ro, c, u, auth] = await Promise.all([
+    const [a, r, p, o, ro, c] = await Promise.all([
       fetch("/api/assessments").then((x) => x.json()),
       fetch("/api/reports").then((x) => x.json()),
       fetch("/api/proposals").then((x) => x.json()),
       fetch("/api/outcomes").then((x) => x.json()),
       fetch("/api/roles").then((x) => x.json()),
       fetch("/api/candidates").then((x) => x.json()),
-      fetch("/api/users").then((x) => x.json()),
-      fetch("/api/auth").then((x) => x.json()),
     ]);
     if (a.error) setErr(a.error);
     else setAssessments(a.assessments ?? []);
@@ -73,8 +67,6 @@ export default function Pipeline() {
     if (p.proposals) setProposals(p.proposals);
     if (ro.roles) setRoles(ro.roles);
     if (c.candidates) setCandidates(c.candidates);
-    if (u.users) setUsers(u.users);
-    setMe(auth.mode === "recruiter" ? auth.username : "");
     if (o.outcomes) {
       setOutcomes(
         Object.fromEntries(
@@ -201,49 +193,6 @@ export default function Pipeline() {
     setAdding("");
   };
 
-  const addUser = async () => {
-    setErr("");
-    const res = await fetch("/api/users", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        username: newUser.username,
-        display_name: newUser.name,
-        password: newUser.password,
-      }),
-    });
-    const doc = await res.json();
-    if (!res.ok) {
-      setErr(doc.error ?? `user error ${res.status}`);
-      return;
-    }
-    setUsers((us) => [...us, doc as Recruiter]);
-    setNewUser({ username: "", name: "", password: "" });
-    setAdding("");
-  };
-
-  const disableUser = async (username: string) => {
-    setErr("");
-    const res = await fetch(`/api/users/${username}`, {
-      method: "DELETE",
-    });
-    const doc = await res.json();
-    if (!res.ok) {
-      setErr(doc.error ?? `disable error ${res.status}`);
-      return;
-    }
-    setUsers((us) =>
-      us.map((u) =>
-        u.username === username ? { ...u, disabled_at: doc.disabled_at } : u,
-      ),
-    );
-  };
-
-  const signOut = async () => {
-    await fetch("/api/auth", { method: "DELETE" });
-    window.location.href = "/login";
-  };
-
   const assign = async () => {
     setBusy(true);
     setErr("");
@@ -262,344 +211,400 @@ export default function Pipeline() {
         return;
       }
       setForm({ candidate_id: "", role_id: "", proposal_id: "", due_at: "" });
+      setComposing(false);
       await refresh();
     } finally {
       setBusy(false);
     }
   };
 
+  const scored = reports.length;
+  const median =
+    scored === 0
+      ? null
+      : composite(
+          [...reports].sort((a, b) => composite(a) - composite(b))[
+            Math.floor((scored - 1) / 2)
+          ],
+        );
+  const polishCount = reports.filter(
+    (r) => verdict(r).cls === "fill-polish",
+  ).length;
+
   return (
-    <main>
-      <h1>REDLINE — Pipeline</h1>
-      <p className="meta">
-        Assign flawed proposals, send candidate links, read the marks.{" "}
-        {me ? (
-          <>
-            signed in as <b>{me}</b> ·{" "}
-          </>
-        ) : (
-          <>shared passphrase session · </>
-        )}
-        <button onClick={signOut}>sign out</button>
-      </p>
-      {err && (
-          <p className="flaw-hint" role="alert">
+    <div className="app">
+      <OpsNav />
+      <main className="app-main">
+        <header className="app-head">
+          <div>
+            <span className="kicker">Pipeline · work-sample cohort</span>
+            <h1>
+              {assessments.length} assessments, <em>{scored} scored</em>
+            </h1>
+          </div>
+          <div className="side">
+            <button
+              className="abtn dark"
+              onClick={() => setComposing(!composing)}
+            >
+              + New assessment
+            </button>
+          </div>
+        </header>
+        {err && (
+          <p className="err" role="alert">
             error: {err}
           </p>
         )}
 
-      <section className="ops">
-        <h2>assign</h2>
-        <div className="toolbar">
-          <select
-            aria-label="candidate"
-            value={form.candidate_id}
-            onChange={(e) =>
-              setForm((f) => ({ ...f, candidate_id: e.target.value }))
-            }
-          >
-            <option value="">pick a candidate…</option>
-            {candidates.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.display_name} ({c.external_ref})
-              </option>
-            ))}
-          </select>
-          <button onClick={() => setAdding(adding === "candidate" ? "" : "candidate")}>
-            + candidate
-          </button>
-          <select
-            aria-label="role"
-            value={form.role_id}
-            onChange={(e) =>
-              setForm((f) => ({ ...f, role_id: e.target.value }))
-            }
-          >
-            <option value="">pick a role…</option>
-            {roles.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.title} ({r.domain})
-              </option>
-            ))}
-          </select>
-          <button onClick={() => setAdding(adding === "role" ? "" : "role")}>
-            + role
-          </button>
-          <select
-            aria-label="flawed proposal"
-            value={form.proposal_id}
-            onChange={(e) =>
-              setForm((f) => ({ ...f, proposal_id: e.target.value }))
-            }
-          >
-            <option value="">pick a flawed proposal…</option>
-            {proposals.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.title} ({p.domain} · v{p.version} · {p.flaws.length}{" "}
-                flaws)
-              </option>
-            ))}
-          </select>
-          <input
-            aria-label="due date (ISO-8601)"
-            placeholder="due (ISO-8601)"
-            value={form.due_at}
-            onChange={(e) =>
-              setForm((f) => ({ ...f, due_at: e.target.value }))
-            }
-          />
-          <button
-            className="primary"
-            onClick={assign}
-            disabled={
-              busy ||
-              !form.candidate_id ||
-              !form.role_id ||
-              !form.proposal_id ||
-              !form.due_at
-            }
-          >
-            Assign
-          </button>
-        </div>
-        {adding === "candidate" && (
-          <div className="toolbar" style={{ marginTop: "0.4rem" }}>
-            <input
-              aria-label="candidate name"
-              placeholder="display name"
-              value={newCand.name}
-              onChange={(e) =>
-                setNewCand((c) => ({ ...c, name: e.target.value }))
-              }
-            />
-            <input
-              aria-label="candidate external reference"
-              placeholder="ATS ref / email"
-              value={newCand.ref}
-              onChange={(e) =>
-                setNewCand((c) => ({ ...c, ref: e.target.value }))
-              }
-            />
-            <button
-              className="primary"
-              onClick={addCandidate}
-              disabled={!newCand.name || !newCand.ref}
-            >
-              Add candidate
-            </button>
-          </div>
+        {composing && (
+          <section className="card" style={{ marginBottom: "1.5rem" }}>
+            <div className="card-label">new assessment</div>
+            <div className="field-row">
+              <select
+                aria-label="candidate"
+                value={form.candidate_id}
+                onChange={(e) =>
+                  setForm((f) => ({ ...f, candidate_id: e.target.value }))
+                }
+              >
+                <option value="">pick a candidate…</option>
+                {candidates.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.display_name} ({c.external_ref})
+                  </option>
+                ))}
+              </select>
+              <button
+                className="abtn mini"
+                onClick={() =>
+                  setAdding(adding === "candidate" ? "" : "candidate")
+                }
+              >
+                + candidate
+              </button>
+            </div>
+            {adding === "candidate" && (
+              <div className="field-row">
+                <input
+                  aria-label="candidate name"
+                  placeholder="display name"
+                  value={newCand.name}
+                  onChange={(e) =>
+                    setNewCand((c) => ({ ...c, name: e.target.value }))
+                  }
+                />
+                <input
+                  aria-label="candidate external reference"
+                  placeholder="ATS ref / email"
+                  value={newCand.ref}
+                  onChange={(e) =>
+                    setNewCand((c) => ({ ...c, ref: e.target.value }))
+                  }
+                />
+                <button
+                  className="abtn mini primary"
+                  onClick={addCandidate}
+                  disabled={!newCand.name || !newCand.ref}
+                >
+                  Add candidate
+                </button>
+              </div>
+            )}
+            <div className="field-row">
+              <select
+                aria-label="role"
+                value={form.role_id}
+                onChange={(e) =>
+                  setForm((f) => ({ ...f, role_id: e.target.value }))
+                }
+              >
+                <option value="">pick a role…</option>
+                {roles.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.title} ({r.domain})
+                  </option>
+                ))}
+              </select>
+              <button
+                className="abtn mini"
+                onClick={() => setAdding(adding === "role" ? "" : "role")}
+              >
+                + role
+              </button>
+            </div>
+            {adding === "role" && (
+              <div className="field-row">
+                <input
+                  aria-label="role title"
+                  placeholder="role title"
+                  value={newRole.title}
+                  onChange={(e) =>
+                    setNewRole((r) => ({ ...r, title: e.target.value }))
+                  }
+                />
+                <select
+                  aria-label="role domain"
+                  value={newRole.domain}
+                  onChange={(e) =>
+                    setNewRole((r) => ({
+                      ...r,
+                      domain: e.target.value as Domain,
+                    }))
+                  }
+                >
+                  {(
+                    [
+                      "ops",
+                      "freight",
+                      "finance",
+                      "compliance",
+                      "healthcare_ops",
+                      "generic",
+                    ] as Domain[]
+                  ).map((d) => (
+                    <option key={d} value={d}>
+                      {d}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  className="abtn mini primary"
+                  onClick={addRole}
+                  disabled={!newRole.title}
+                >
+                  Add role
+                </button>
+              </div>
+            )}
+            <div className="field-row">
+              <select
+                aria-label="flawed proposal"
+                value={form.proposal_id}
+                onChange={(e) =>
+                  setForm((f) => ({ ...f, proposal_id: e.target.value }))
+                }
+              >
+                <option value="">pick a flawed proposal…</option>
+                {proposals.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.title} ({p.domain} · v{p.version} · {p.flaws.length}{" "}
+                    flaws)
+                  </option>
+                ))}
+              </select>
+              <input
+                aria-label="due date (ISO-8601)"
+                placeholder="due (ISO-8601, e.g. 2027-02-01T00:00:00Z)"
+                value={form.due_at}
+                onChange={(e) =>
+                  setForm((f) => ({ ...f, due_at: e.target.value }))
+                }
+              />
+              <button
+                className="abtn primary"
+                onClick={assign}
+                disabled={
+                  busy ||
+                  !form.candidate_id ||
+                  !form.role_id ||
+                  !form.proposal_id ||
+                  !form.due_at
+                }
+              >
+                Assign
+              </button>
+            </div>
+          </section>
         )}
-        {adding === "role" && (
-          <div className="toolbar" style={{ marginTop: "0.4rem" }}>
-            <input
-              aria-label="role title"
-              placeholder="role title"
-              value={newRole.title}
-              onChange={(e) =>
-                setNewRole((r) => ({ ...r, title: e.target.value }))
-              }
-            />
-            <select
-              aria-label="role domain"
-              value={newRole.domain}
-              onChange={(e) =>
-                setNewRole((r) => ({
-                  ...r,
-                  domain: e.target.value as Domain,
-                }))
-              }
-            >
-              {(
-                [
-                  "ops",
-                  "freight",
-                  "finance",
-                  "compliance",
-                  "healthcare_ops",
-                  "generic",
-                ] as Domain[]
-              ).map((d) => (
-                <option key={d} value={d}>
-                  {d}
-                </option>
-              ))}
-            </select>
-            <button
-              className="primary"
-              onClick={addRole}
-              disabled={!newRole.title}
-            >
-              Add role
-            </button>
-          </div>
-        )}
-      </section>
 
-      <section className="ops">
-        <h2>assessments — {assessments.length}</h2>
-        {assessments.map((a) => {
-          const rep = reportFor(a.id);
-          return (
-            <div className="op" key={a.id}>
-              <span className="tag">{a.status}</span> {candFor(a.candidate_id)} ·{" "}
-              {roleFor(a.role_id)} · {titleFor(a.proposal_id)} · due {a.due_at}
-              {rep && (
-                <>
-                  {" "}
-                  ·{" "}
-                  {rep.scores
-                    .map(
-                      (s) => `${s.dimension} ${s.score.toFixed(2)}`,
-                    )
-                    .join(" / ")}{" "}
-                  ({rep.result_tag})
-                </>
-              )}
-              <div className="toolbar" style={{ marginTop: "0.4rem" }}>
-                {a.status === "assigned" && (
-                  <button onClick={() => mintInvite(a.id)}>
-                    Mint invite link
-                  </button>
-                )}
-                {rep && (
-                  <>
-                    <button
-                      onClick={() =>
-                        setOpenReport(
-                          openReport === a.id ? null : a.id,
-                        )
-                      }
-                    >
-                      {openReport === a.id ? "Hide" : "Report"}
-                    </button>
-                    <button onClick={() => mintProof(rep.id, a.id)}>
-                      Proof-of-work link
-                    </button>
-                    {outcomes[a.id] ? (
-                      <span className="tag">
-                        outcome: {outcomes[a.id]}
-                      </span>
+        <section className="card" style={{ padding: 0 }}>
+          <table className="tbl">
+            <thead>
+              <tr>
+                <th>Candidate</th>
+                <th>Status</th>
+                <th>Questioned</th>
+                <th>Fixed</th>
+                <th>Directed AI</th>
+                <th>Result</th>
+                <th style={{ textAlign: "right" }}>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {assessments.map((a) => {
+                const rep = reportFor(a.id);
+                const v = rep ? verdict(rep) : null;
+                const st = STATUS_LABEL[a.status] ?? STATUS_LABEL.assigned;
+                return (
+                  <tr key={a.id}>
+                    <td>
+                      <div className="who">{candFor(a.candidate_id)}</div>
+                      <div className="dim">
+                        {roleFor(a.role_id)} · {titleFor(a.proposal_id)}
+                      </div>
+                    </td>
+                    <td>
+                      <span className={`dot ${st.dot}`} />
+                      {st.label}
+                      <div className="dim">due {a.due_at.slice(0, 10)}</div>
+                    </td>
+                    {rep ? (
+                      <>
+                        <td className="num red">
+                          {dim(rep, "questioned").score.toFixed(2)}
+                        </td>
+                        <td className="num">
+                          {dim(rep, "fixed").score.toFixed(2)}
+                        </td>
+                        <td className="num blue">
+                          {dim(rep, "directed_ai").score.toFixed(2)}
+                        </td>
+                        <td>
+                          <span className={`rtag ${v?.cls}`}>
+                            {v?.label}
+                          </span>
+                        </td>
+                      </>
                     ) : (
                       <>
-                        <button
-                          onClick={() => recordOutcome(a.id, "hired")}
-                        >
-                          hired
-                        </button>
-                        <button
-                          onClick={() => recordOutcome(a.id, "rejected")}
-                        >
-                          rejected
-                        </button>
+                        <td className="dim">—</td>
+                        <td className="dim">—</td>
+                        <td className="dim">—</td>
+                        <td>
+                          <span className="rtag dashed">{st.label}</span>
+                        </td>
                       </>
                     )}
-                  </>
+                    <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                      {a.status === "assigned" && !invites[a.id] && (
+                        <button
+                          className="abtn mini"
+                          onClick={() => mintInvite(a.id)}
+                        >
+                          invite link
+                        </button>
+                      )}
+                      {rep && (
+                        <>
+                          {" "}
+                          <Link
+                            className="abtn mini"
+                            href={`/reports/${rep.id}`}
+                          >
+                            report
+                          </Link>{" "}
+                          <button
+                            className="abtn mini"
+                            onClick={() => mintProof(rep.id, a.id)}
+                          >
+                            proof
+                          </button>{" "}
+                          {outcomes[a.id] ? (
+                            <span className="rtag fill-ink">
+                              {outcomes[a.id]}
+                            </span>
+                          ) : (
+                            <>
+                              <button
+                                className="abtn mini"
+                                onClick={() => recordOutcome(a.id, "hired")}
+                              >
+                                hired
+                              </button>{" "}
+                              <button
+                                className="abtn mini"
+                                onClick={() =>
+                                  recordOutcome(a.id, "rejected")
+                                }
+                              >
+                                rejected
+                              </button>
+                            </>
+                          )}
+                        </>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+              {assessments.length === 0 && (
+                <tr>
+                  <td colSpan={7} className="dim">
+                    no assessments yet — assign one above
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </section>
+
+        {Object.values(invites).some((i) => i.path) ||
+        Object.keys(proofs).length > 0 ? (
+          <section className="card" style={{ marginTop: "1rem" }}>
+            <div className="card-label">live links — shown once</div>
+            {assessments.map((a) => (
+              <div key={a.id}>
+                {invites[a.id] && (
+                  <p className="dim" style={{ fontSize: "0.78rem" }}>
+                    {candFor(a.candidate_id)} · candidate link:{" "}
+                    <a href={invites[a.id].path}>{invites[a.id].path}</a>{" "}
+                    {invites[a.id].revoked ? (
+                      <span className="rtag polish">revoked</span>
+                    ) : (
+                      <button
+                        className="abtn mini"
+                        onClick={() => revokeInvite(a.id)}
+                      >
+                        revoke
+                      </button>
+                    )}
+                  </p>
+                )}
+                {proofs[a.id] && (
+                  <p className="dim" style={{ fontSize: "0.78rem" }}>
+                    {candFor(a.candidate_id)} · public proof:{" "}
+                    <a href={proofs[a.id]}>{proofs[a.id]}</a>
+                  </p>
                 )}
               </div>
-              {invites[a.id] && (
-                <p className="flaw-hint">
-                  candidate link:{" "}
-                  <a href={invites[a.id].path}>{invites[a.id].path}</a>{" "}
-                  (shown once){" "}
-                  {invites[a.id].revoked ? (
-                    <span className="rtag polish">revoked</span>
-                  ) : (
-                    <button onClick={() => revokeInvite(a.id)}>
-                      revoke
-                    </button>
-                  )}
-                </p>
-              )}
-              {proofs[a.id] && (
-                <p className="flaw-hint">
-                  public proof:{" "}
-                  <a href={proofs[a.id]}>{proofs[a.id]}</a>
-                </p>
-              )}
-              {openReport === a.id && rep && (
-                <pre className="out">{JSON.stringify(rep, null, 2)}</pre>
-              )}
-            </div>
-          );
-        })}
-        {assessments.length === 0 && (
-          <p className="flaw-hint">no assessments yet — assign one above</p>
-        )}
-      </section>
+            ))}
+          </section>
+        ) : null}
 
-      <section className="ops">
-        <h2>team — {users.length}</h2>
-        <div className="toolbar">
-          <button onClick={() => setAdding(adding === "user" ? "" : "user")}>
-            + recruiter
-          </button>
+        <div className="stats">
+          <div className="stat">
+            <div className="card-label">median composite</div>
+            <div className="value">
+              {median === null ? "—" : median.toFixed(2)}
+            </div>
+            <div className="sub">
+              {scored} scored · cohort n={assessments.length}
+            </div>
+          </div>
+          <div className="stat">
+            <div className="card-label">silent-polish rate</div>
+            <div className="value red">
+              {scored === 0
+                ? "—"
+                : `${Math.round((polishCount / scored) * 100)}%`}
+            </div>
+            <div className="sub">
+              edited or idled with no questions asked
+            </div>
+          </div>
+          <div className="stat dark">
+            <div className="card-label">calibration</div>
+            <div className="value">{Object.keys(outcomes).length}</div>
+            <div className="sub">
+              outcomes recorded · feeds{" "}
+              <Link href="/analytics" style={{ color: "inherit" }}>
+                Analytics →
+              </Link>
+            </div>
+          </div>
         </div>
-        {adding === "user" && (
-          <div className="toolbar" style={{ marginTop: "0.4rem" }}>
-            <input
-              aria-label="recruiter username"
-              placeholder="username"
-              value={newUser.username}
-              onChange={(e) =>
-                setNewUser((u) => ({ ...u, username: e.target.value }))
-              }
-            />
-            <input
-              aria-label="recruiter display name"
-              placeholder="display name"
-              value={newUser.name}
-              onChange={(e) =>
-                setNewUser((u) => ({ ...u, name: e.target.value }))
-              }
-            />
-            <input
-              aria-label="recruiter password (10+ chars)"
-              placeholder="password (10+ chars)"
-              type="password"
-              autoComplete="new-password"
-              value={newUser.password}
-              onChange={(e) =>
-                setNewUser((u) => ({ ...u, password: e.target.value }))
-              }
-            />
-            <button
-              className="primary"
-              onClick={addUser}
-              disabled={
-                !newUser.username ||
-                !newUser.name ||
-                newUser.password.length < 10
-              }
-            >
-              Add recruiter
-            </button>
-          </div>
-        )}
-        {users.map((u) => (
-          <div className="op" key={u.id}>
-            {u.username} — {u.display_name}
-            {u.disabled_at ? (
-              <>
-                {" "}
-                <span className="rtag polish">disabled</span>
-              </>
-            ) : (
-              <>
-                {" "}
-                <button onClick={() => disableUser(u.username)}>
-                  disable
-                </button>
-              </>
-            )}
-          </div>
-        ))}
-        {users.length === 0 && (
-          <p className="flaw-hint">
-            no recruiter accounts yet — add one so audit events carry a
-            name, or keep signing in with the shared passphrase
-          </p>
-        )}
-      </section>
-    </main>
+      </main>
+    </div>
   );
 }

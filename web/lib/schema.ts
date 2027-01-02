@@ -170,6 +170,41 @@ export interface Role {
   public_slug: string;
 }
 
+/** Response of GET /v1/audit — the tenant's chain slice + verify. */
+export interface AuditEvent {
+  seq: number;
+  at: string;
+  actor: string;
+  action: string;
+  entity_type: string;
+  entity_id: string;
+  tenant_id: string;
+  payload: Record<string, unknown>;
+  prev_digest: string;
+  digest: string;
+}
+
+export interface AuditVerify {
+  type: "AuditVerify";
+  verified: boolean;
+  chain_length: number;
+  genesis: string;
+  head: { seq: number; at: string; digest: string } | null;
+  events: AuditEvent[];
+}
+
+/** Response of GET /v1/calibration (license-gated). */
+export interface CalibrationReport {
+  type: "CalibrationReport";
+  result_tag: string;
+  n_outcomes: number;
+  n_matched: number;
+  mean_score_hired: number;
+  mean_score_rejected: number;
+  threshold: number;
+  threshold_accuracy: number;
+}
+
 export interface Candidate {
   id: string;
   tenant_id: string;
